@@ -238,6 +238,12 @@ public class ModuleGenerator {
             className = next.className;
             methodName = next.methodName;
             JWebAssembly.LOGGER.fine( "scan " + next.signatureName );
+            if( writer.options.useGC() && !(next instanceof SyntheticFunctionName) && CloneFunctionName.SIGNATURE_NAME.equals( next.signatureName ) ) {
+                // JavaScript can not clone a WebAssembly GC object, the compiler creates the code for all types
+                CloneFunctionName clone = new CloneFunctionName( types );
+                functions.markAsNeededAndReplaceIfExists( clone );
+                next = clone;
+            }
             if( next instanceof SyntheticFunctionName ) {
                 SyntheticFunctionName synth = (SyntheticFunctionName)next;
                 if( synth.hasWasmCode() ) {

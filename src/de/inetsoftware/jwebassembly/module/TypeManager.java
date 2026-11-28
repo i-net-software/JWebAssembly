@@ -228,6 +228,63 @@ public class TypeManager {
     }
 
     /**
+     * Get a snapshot of all registered types.
+     *
+     * @return the types
+     */
+    @Nonnull
+    List<StructType> getStructTypes() {
+        return new ArrayList<>( structTypes.values() );
+    }
+
+    /**
+     * If the class of the type implements java/lang/Cloneable directly or via a super class or a super interface.
+     *
+     * @param type
+     *            the type of a class
+     * @return true, if cloneable
+     */
+    boolean isCloneable( @Nonnull StructType type ) {
+        try {
+            ClassFile classFile = classFileLoader.get( type.getName() );
+            while( classFile != null ) {
+                if( implementsInterface( classFile, "java/lang/Cloneable" ) ) {
+                    return true;
+                }
+                ConstantClass superClass = classFile.getSuperClass();
+                classFile = superClass == null ? null : classFileLoader.get( superClass.getName() );
+            }
+            return false;
+        } catch( IOException ex ) {
+            throw new UncheckedIOException( ex );
+        }
+    }
+
+    /**
+     * If the class or interface implements the interface directly or via a super interface.
+     *
+     * @param classFile
+     *            the class or interface
+     * @param interfaceName
+     *            the name of the searched interface
+     * @return true, if implemented
+     * @throws IOException
+     *             if any I/O error occur
+     */
+    private boolean implementsInterface( @Nonnull ClassFile classFile, @Nonnull String interfaceName ) throws IOException {
+        for( ConstantClass iface : classFile.getInterfaces() ) {
+            if( iface.getName().equals( interfaceName ) ) {
+                return true;
+            }
+            ClassFile ifaceFile = classFileLoader.get( iface.getName() );
+            if( ifaceFile != null && implementsInterface( ifaceFile, interfaceName ) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Scan the hierarchy of the types.
      * 
      * @throws IOException

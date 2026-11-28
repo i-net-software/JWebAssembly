@@ -52,6 +52,8 @@ public class ArrayOperations extends AbstractBaseTest {
         engines[engines.length - 1] = ScriptEngine.SpiderMonkeyWatGC;
         for( ScriptEngine script : engines ) {
             addParam( list, script, "length" );
+            addParam( list, script, "cloneIntArray" );
+            addParam( list, script, "cloneObjectArray" );
             addParam( list, script, "loopByte" );
             addParam( list, script, "loopShort" );
             addParam( list, script, "loopChar" );
@@ -376,6 +378,29 @@ public class ArrayOperations extends AbstractBaseTest {
             int[] data = { 1, 2, 3 };
             int val = data[off + 1];
             return val;
+        }
+
+        /**
+         * The clone is a copy, a change of the clone does not change the original.
+         */
+        @Export
+        static int cloneIntArray() {
+            int[] data = { 1, 2, 3 };
+            int[] copy = data.clone();
+            copy[0] = 42;
+            return data[0] * 1000 + copy[0] * 10 + copy.length; // 1423
+        }
+
+        /**
+         * The clone of an object array must have the same type, else the cast after clone() fails with GC.
+         */
+        @Export
+        static int cloneObjectArray() {
+            Integer[] data = { 1, 2, 3 };
+            Integer[] copy = data.clone();
+            copy[0] = 42;
+            Object obj = copy.clone();
+            return data[0] * 1000 + copy[0] * 10 + ((Integer[])obj).length + (data != copy ? 1000_000 : 0); // 1001423
         }
     }
 }

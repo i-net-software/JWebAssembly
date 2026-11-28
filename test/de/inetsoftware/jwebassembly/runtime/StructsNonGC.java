@@ -86,6 +86,7 @@ public class StructsNonGC extends AbstractBaseTest {
             addParam( list, script, "simpleName_LocalClass" );
             addParam( list, script, "isPrimitive_int" );
             addParam( list, script, "isPrimitive_Object" );
+            addParam( list, script, "cloneObject" );
         }
         rule.setTestParameters( list );
         return list;
@@ -254,6 +255,20 @@ public class StructsNonGC extends AbstractBaseTest {
             return JSObject.domString( clazz.getName() );
         }
 
+        /**
+         * Shallow copy of a Cloneable object with fields of different types and from the super class.
+         */
+        @Export
+        static int cloneObject() throws CloneNotSupportedException {
+            CloneablePoint point = new CloneablePoint();
+            point.x = 3;
+            point.y = 4L;
+            point.z = 5;
+            CloneablePoint copy = point.clone();
+            copy.x = 42;
+            return point.x * 1000 + copy.x * 10 + (int)copy.y + copy.z + (point != copy ? 1000_000 : 0); // 1003429
+        }
+
         @Export
         static DOMString intClassName() {
             Class<?> clazz = int.class; // Integer.TYPE;
@@ -412,6 +427,21 @@ public class StructsNonGC extends AbstractBaseTest {
 
         int add( int a, int b ) {
             return a + b;
+        }
+    }
+
+    static class CloneableBase {
+        short z;
+    }
+
+    static class CloneablePoint extends CloneableBase implements Cloneable {
+        int  x;
+
+        long y;
+
+        @Override
+        protected CloneablePoint clone() throws CloneNotSupportedException {
+            return (CloneablePoint)super.clone();
         }
     }
 
