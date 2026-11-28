@@ -693,6 +693,9 @@ public class ModuleGenerator {
     private void writeMethodImpl( FunctionName name, WasmCodeBuilder codeBuilder ) throws WasmException, IOException {
         writer.writeMethodStart( name, sourceFile );
         functions.markAsWritten( name );
+        if( isThisAsObject( name ) ) {
+            codeBuilder.castThisParameter( types.valueOf( "java/lang/Object" ), types.valueOf( name.className ) );
+        }
         writeMethodSignature( name, FunctionType.Code, codeBuilder );
 
         List<WasmInstruction> instructions = codeBuilder.getInstructions();
@@ -759,6 +762,26 @@ public class ModuleGenerator {
     }
 
     /**
+     * If the THIS parameter of the function is declared as java/lang/Object. With GC all functions of the same vtable
+     * or itable slot must have the same signature, because call_indirect requires an exact match of the function type.
+     * An overriding method in a sub class can not declare THIS with its own type. Constructors are never called
+     * virtual. Of the synthetic functions only the lambda functions (not static) are used in an itable.
+     *
+     * @param name
+     *            the function name
+     * @return true, if THIS is declared as java/lang/Object
+     */
+    private boolean isThisAsObject( @Nonnull FunctionName name ) {
+        if( !writer.options.useGC() || !functions.needThisParameter( name ) || WasmCodeBuilder.CONSTRUCTOR.equals( name.methodName ) ) {
+            return false;
+        }
+        if( name instanceof SyntheticFunctionName ) {
+            return !((SyntheticFunctionName)name).istStatic();
+        }
+        return true;
+    }
+
+    /**
      * Write the parameter and return signatures
      * 
      * @param name
@@ -776,8 +799,13 @@ public class ModuleGenerator {
         writer.writeMethodParamStart( name, funcType );
         int paramCount = 0;
         if( functions.needThisParameter( name ) ) {
-            StructType instanceType = types.valueOf( name.className );
-            writer.writeMethodParam( "param", instanceType, "this" );
+            if( isThisAsObject( name ) ) {
+                // the real THIS is a local variable, see castThisParameter()
+                writer.writeMethodParam( "param", types.valueOf( "java/lang/Object" ), "thisObject" );
+            } else {
+                StructType instanceType = types.valueOf( name.className );
+                writer.writeMethodParam( "param", instanceType, "this" );
+            }
             paramCount++;
         }
         Iterator<AnyType> parser = name.getSignature( types );

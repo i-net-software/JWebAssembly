@@ -135,6 +135,31 @@ public abstract class WasmCodeBuilder {
     }
 
     /**
+     * Declare the THIS parameter with the given type and cast it at the start of the function to the real type of the
+     * class. The code of the function use a local variable for THIS.
+     * <p>
+     * With GC all functions of the same vtable or itable slot need the same signature for call_indirect. A sub class
+     * can not declare THIS with its own type.
+     *
+     * @param paramType
+     *            the type of the THIS parameter in the signature, typical java/lang/Object
+     * @param thisType
+     *            the real type of THIS
+     */
+    void castThisParameter( @Nonnull AnyType paramType, @Nonnull StructType thisType ) {
+        int thisIdx = localVariables.moveThisToLocal( paramType, thisType );
+        if( thisIdx < 0 ) {
+            return;
+        }
+        int javaCodePos = 0;
+        int lineNumber = instructions.isEmpty() ? -1 : instructions.get( 0 ).getLineNumber();
+        // the cast can not fail because the call_indirect was dispatched over the vtable of THIS. That we does not need the Java cast with ClassCastException.
+        instructions.add( 0, new WasmLocalInstruction( VariableOperator.get, 0, localVariables, javaCodePos, lineNumber ) );
+        instructions.add( 1, new WasmStructInstruction( StructOperator.CAST, thisType, null, javaCodePos, lineNumber, types ) );
+        instructions.add( 2, new WasmLocalInstruction( VariableOperator.set, thisIdx, localVariables, javaCodePos, lineNumber ) );
+    }
+
+    /**
      * Get the compiler settings
      * 
      * @return the settings

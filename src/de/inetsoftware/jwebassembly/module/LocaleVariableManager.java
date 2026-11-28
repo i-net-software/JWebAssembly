@@ -1543,8 +1543,44 @@ class LocaleVariableManager {
     }
 
     /**
+     * Move the THIS variable (Java slot 0) from the first parameter to a new local variable. The first parameter gets
+     * the given type. All access to the Java slot 0 use then the new local variable. The caller must copy the parameter
+     * to the local variable.
+     * <p>
+     * This is used with GC for virtual functions. All functions of a vtable or itable slot must have the same signature
+     * for call_indirect. That the THIS parameter is declared as java/lang/Object.
+     *
+     * @param paramType
+     *            the new type of the first parameter
+     * @param thisType
+     *            the type of the local variable, the class of the function. This can differ from the calculated type
+     *            for a replacement method.
+     * @return the WebAssembly index of the new local variable or -1 if there is no parameter
+     */
+    int moveThisToLocal( @Nonnull AnyType paramType, @Nonnull AnyType thisType ) {
+        if( size == 0 ) {
+            return -1;
+        }
+        ensureCapacity( size + 1 );
+        Variable thisVar = variables[0];
+        thisVar.valueType = thisType;
+        thisVar.dirty = false;
+        Variable param = new Variable();
+        param.slot = -1; // not accessible from the Java code
+        param.idx = 0;
+        param.valueType = paramType;
+        param.dirty = false;
+        param.startPos = 0;
+        param.endPos = 0;
+        variables[0] = param;
+        thisVar.idx = size;
+        variables[size++] = thisVar;
+        return thisVar.idx;
+    }
+
+    /**
      * Get the slot of the temporary variable.
-     * 
+     *
      * @param valueType
      *            the valueType for the variable
      * @param startCodePosition
