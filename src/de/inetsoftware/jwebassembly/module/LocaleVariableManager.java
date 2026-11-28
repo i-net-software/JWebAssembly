@@ -44,6 +44,7 @@ import de.inetsoftware.classparser.StackMapTable.VerificationType;
 import de.inetsoftware.classparser.TryCatchFinally;
 import de.inetsoftware.jwebassembly.WasmException;
 import de.inetsoftware.jwebassembly.module.TypeManager.StructType;
+import de.inetsoftware.jwebassembly.module.TypeManager.StructTypeKind;
 import de.inetsoftware.jwebassembly.wasm.AnyType;
 import de.inetsoftware.jwebassembly.wasm.ArrayType;
 import de.inetsoftware.jwebassembly.wasm.ValueType;
@@ -723,14 +724,21 @@ class LocaleVariableManager {
                             stack.pop();
                             push( ValueType.i32 );
                             break;
-                        case 192: // checkcast
+                        case 192: { // checkcast
                             name = ((ConstantClass)constantPool.get( byteCode.readUnsignedShort() )).getName();
-                            stack.pop();
-                            push( types.valueOf( name ) );
+                            StructType castType = types.valueOf( name );
+                            StackValue value = stack.pop();
+                            if( castType.getKind() != StructTypeKind.js ) {
+                                // the cast function $.cast() has a parameter of type java/lang/Object, a cast to a JavaScript value is a no-op
+                                use( value, types.valueOf( "java/lang/Object" ) );
+                            }
+                            push( castType );
                             break;
+                        }
                         case 193: // instanceof
                             byteCode.readUnsignedShort();
-                            stack.pop();
+                            // the function $.instanceof() has a parameter of type java/lang/Object
+                            use( stack.pop(), types.valueOf( "java/lang/Object" ) );
                             push( ValueType.i32 );
                             break;
                         case 194: // monitorenter

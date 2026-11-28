@@ -255,7 +255,7 @@ public class StructsNonGC extends AbstractBaseTest {
         }
 
         @Export
-        static Object intClassName() {
+        static DOMString intClassName() {
             Class<?> clazz = int.class; // Integer.TYPE;
             return JSObject.domString( clazz.getName() );
         }

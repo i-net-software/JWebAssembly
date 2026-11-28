@@ -301,8 +301,15 @@ public class TypeManager {
         @SuppressWarnings( "resource" )
         LittleEndianOutputStream dataStream = new LittleEndianOutputStream( writer.dataStream );
         typeTableOffset = writer.dataStream.size();
+        // the table is indexed by the classIndex. The native array types with GC have no classIndex and must be skipped.
+        int[] vtableOffsets = new int[typeIndexCounter];
         for( StructType type : structTypes.values() ) {
-            dataStream.writeInt32( type.vtableOffset );
+            if( type.classIndex >= 0 ) {
+                vtableOffsets[type.classIndex] = type.vtableOffset;
+            }
+        }
+        for( int vtableOffset : vtableOffsets ) {
+            dataStream.writeInt32( vtableOffset );
         }
     }
 
