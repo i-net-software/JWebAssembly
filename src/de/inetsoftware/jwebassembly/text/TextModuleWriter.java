@@ -214,7 +214,7 @@ public class TextModuleWriter extends ModuleWriter {
             return;
         }
 
-        if( type.getKind() == StructTypeKind.Interface ) {
+        if( type.getKind() == StructTypeKind.Interface || type.getKind() == StructTypeKind.js ) {
             return;
         }
 
@@ -376,7 +376,14 @@ public class TextModuleWriter extends ModuleWriter {
 
     @Nonnull
     private String normalizeName( StructType type ) {
-        return type.getKind() == StructTypeKind.Interface ? "$java/lang/Object" : normalizeName( type.toString() );
+        switch( type.getKind() ) {
+            case Interface:
+                return "$java/lang/Object";
+            case js:
+                return "extern"; // the abstract heap type of a native JavaScript value
+            default:
+                return normalizeName( type.toString() );
+        }
     }
 
     /**

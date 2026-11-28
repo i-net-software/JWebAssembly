@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 - 2020 Volker Berlin (i-net software)
+ * Copyright 2019 - 2026 Volker Berlin (i-net software)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,9 +18,7 @@ package de.inetsoftware.jwebassembly.runtime;
 import java.util.ArrayList;
 import java.util.Collection;
 
-import org.junit.Assume;
 import org.junit.ClassRule;
-import org.junit.Test;
 import org.junit.runners.Parameterized.Parameters;
 
 import de.inetsoftware.jwebassembly.ScriptEngine;
@@ -46,6 +44,9 @@ public class StringOperations extends AbstractBaseTest {
             addParam( list, script, "newFromBytes" );
             addParam( list, script, "constant" );
             addParam( list, script, "objToString" );
+            addParam( list, script, "exportString", "abc äöü 𝟘" );
+            addParam( list, script, "exportStringLength", "abc äöü 𝟘" );
+            addParam( list, script, "exportStringConcat", "abc", 42, "xyz" );
         }
         rule.setTestParameters( list );
         return list;
@@ -78,6 +79,24 @@ public class StringOperations extends AbstractBaseTest {
         static DOMString objToString() {
             Object obj = new Object();
             return JSObject.domString( obj.toString().substring( 0, 17 ) );
+        }
+
+        /**
+         * String as parameter and return value of an export. The compiler converts between JavaScript and Java strings.
+         */
+        @Export
+        static String exportString( String str ) {
+            return "<" + str + '>';
+        }
+
+        @Export
+        static int exportStringLength( String str ) {
+            return str.length();
+        }
+
+        @Export
+        static String exportStringConcat( String a, int b, String c ) {
+            return a + b + c;
         }
 
     }

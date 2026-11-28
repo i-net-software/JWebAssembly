@@ -74,6 +74,9 @@ public class TypeManager {
      */
     public static final String              FIELD_VALUE                        = ".array";
 
+    /** the marker interface for native JavaScript values, see {@link StructTypeKind#js} */
+    public static final String              JS_VALUE                           = "de/inetsoftware/jwebassembly/web/JSValue";
+
     /**
      * Byte position in the type description that contains the offset to the interfaces. Length 4 bytes.
      */
@@ -256,6 +259,10 @@ public class TypeManager {
                 case primitive:
                     type.code = -9; // Should never use
                     break;
+                case js:
+                    // a native JavaScript value is ever an externref and not a struct
+                    type.code = ValueType.externref.getCode();
+                    //$FALL-THROUGH$
                 case Interface:
                     // exclude it from resort
                     interfaces.add( type );
@@ -463,7 +470,12 @@ public class TypeManager {
                 if( superClass != null ) {
                     parent = valueOf( superClass.getName() );
                 }
-                StructTypeKind kind = classFile.getType() == Type.Interface ? StructTypeKind.Interface : StructTypeKind.normal;
+                StructTypeKind kind;
+                if( classFile.getType() == Type.Interface ) {
+                    kind = isJSValue( classFile ) ? StructTypeKind.js : StructTypeKind.Interface;
+                } else {
+                    kind = StructTypeKind.normal;
+                }
                 type = new StructType( name, kind, this, parent );
             }
 
@@ -473,8 +485,33 @@ public class TypeManager {
     }
 
     /**
+     * If the interface is the marker interface for native JavaScript values or a sub interface of it. Such values are
+     * an externref in WebAssembly. They can not be cast to java/lang/Object with GC.
+     *
+     * @param classFile
+     *            the class file of an interface
+     * @return true, if a JavaScript value
+     */
+    private boolean isJSValue( @Nonnull ClassFile classFile ) {
+        if( JS_VALUE.equals( classFile.getThisClass().getName() ) ) {
+            return true;
+        }
+        try {
+            for( ConstantClass iface : classFile.getInterfaces() ) {
+                ClassFile ifaceFile = classFileLoader.getClassFile( iface.getName() );
+                if( ifaceFile != null && isJSValue( ifaceFile ) ) {
+                    return true;
+                }
+            }
+        } catch( IOException ex ) {
+            throw new UncheckedIOException( ex );
+        }
+        return false;
+    }
+
+    /**
      * Get the array type for the given component type.
-     * 
+     *
      * @param arrayType
      *            the component type of the array
      * @return the array type
@@ -764,7 +801,9 @@ public class TypeManager {
      * @author Volker Berlin
      */
     public static enum StructTypeKind {
-        primitive, normal, array, array_native, lambda, Interface;
+        primitive, normal, array, array_native, lambda, Interface,
+        /** a native JavaScript value (interface JSValue and its sub interfaces), an externref in WebAssembly */
+        js;
     }
 
     /**
@@ -860,6 +899,7 @@ public class TypeManager {
             interfaceMethods = new LinkedHashMap<>();
             switch( kind ) {
                 case primitive:
+                case js: // native JavaScript value, no fields and no vtable
                     // nothing
                     break;
                 case array:

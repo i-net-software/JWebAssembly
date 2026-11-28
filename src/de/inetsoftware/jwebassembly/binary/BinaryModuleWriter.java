@@ -632,7 +632,7 @@ public class BinaryModuleWriter extends ModuleWriter implements InstructionOpcod
             return;
         }
 
-        if( type.getKind() == StructTypeKind.Interface ) {
+        if( type.getKind() == StructTypeKind.Interface || type.getKind() == StructTypeKind.js ) {
             return;
         }
 

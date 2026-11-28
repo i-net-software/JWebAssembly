@@ -59,6 +59,16 @@ import de.inetsoftware.jwebassembly.watparser.WatParser;
  */
 public class ModuleGenerator {
 
+    private static final String JAVA_STRING    = "Ljava/lang/String;";
+
+    private static final String DOM_STRING     = "Lde/inetsoftware/jwebassembly/web/DOMString;";
+
+    /** convert a JavaScript string to a Java String, see createStringExportWrapper() */
+    private static final String TO_JAVA_STRING = "de/inetsoftware/jwebassembly/web/JSObject.toJavaString(Lde/inetsoftware/jwebassembly/web/JSValue;)Ljava/lang/String;";
+
+    /** convert a Java String to a JavaScript string, see createStringExportWrapper() */
+    private static final String TO_DOM_STRING  = "de/inetsoftware/jwebassembly/web/JSObject.toDomString(Ljava/lang/String;)Lde/inetsoftware/jwebassembly/web/DOMString;";
+
     private static final int JAVA_VERSION;
     static {
         String version = System.getProperty( "java.version" );
@@ -484,6 +494,7 @@ public class ModuleGenerator {
             className = next.className;
             methodName = next.methodName;
             if( next instanceof SyntheticFunctionName ) {
+                writeExport( next, next.methodName ); // for example the wrapper of an export with String parameters
                 writeMethodImpl( next, ((SyntheticFunctionName)next).getCodeBuilder( watParser ) );
             } else {
                 ClassFile classFile = classFileLoader.get( next.className );
@@ -591,7 +602,9 @@ public class ModuleGenerator {
                 if( !method.isStatic() ) {
                     throw new WasmException( "Export method must be static: " + name.fullName, -1 );
                 }
-                functions.markAsExport( name, annotationValues );
+                FunctionName wrapper = createStringExportWrapper( name );
+                // with String in the signature the wrapper is exported and the method is only called from the wrapper or from Java code
+                functions.markAsExport( wrapper != null ? wrapper : name, annotationValues );
                 return;
             }
         } catch( Throwable ioex ) {
@@ -600,8 +613,50 @@ public class ModuleGenerator {
     }
 
     /**
+     * Create a wrapper function for an exported function with java/lang/String in the signature. JavaScript can not
+     * create or read a Java String object. The wrapper has a DOMString (native JavaScript string) instead of every
+     * String and converts the parameters and the return value. The exported function self is still callable from Java
+     * code with Java strings. A JavaScript null is converted to a Java null and vice versa.
+     *
+     * @param name
+     *            the exported function
+     * @return the wrapper or null if there is no String in the signature
+     */
+    @Nullable
+    private static FunctionName createStringExportWrapper( @Nonnull FunctionName name ) {
+        String signature = name.signature;
+        if( !signature.contains( JAVA_STRING ) ) {
+            return null;
+        }
+        StringBuilder code = new StringBuilder();
+        int end = signature.indexOf( ')' );
+        int paramIdx = 0;
+        for( int i = 1; i < end; ) {
+            int start = i;
+            while( signature.charAt( i ) == '[' ) {
+                i++;
+            }
+            if( signature.charAt( i ) == 'L' ) {
+                i = signature.indexOf( ';', i );
+            }
+            i++;
+            code.append( "local.get " ).append( paramIdx++ ).append( ' ' );
+            if( JAVA_STRING.equals( signature.substring( start, i ) ) ) {
+                code.append( "call $" ).append( TO_JAVA_STRING ).append( ' ' );
+            }
+        }
+        code.append( "call $" ).append( name.signatureName ).append( ' ' );
+        if( JAVA_STRING.equals( signature.substring( end + 1 ) ) ) {
+            code.append( "call $" ).append( TO_DOM_STRING ).append( ' ' );
+        }
+        code.append( "return" );
+        String wrapperSignature = signature.replace( JAVA_STRING, DOM_STRING );
+        return new WatCodeSyntheticFunctionName( name.className, name.methodName, wrapperSignature, code.toString(), (AnyType[])null );
+    }
+
+    /**
      * Write the content of a method.
-     * 
+     *
      * @param name
      *            the function name that should be written. This can be differ from the value in the MethodInfo
      * @param method
@@ -747,11 +802,26 @@ public class ModuleGenerator {
      *             if any IOException occur
      */
     private void writeExport( FunctionName name, MethodInfo method ) throws IOException {
+        writeExport( name, method.getName() );
+    }
+
+    /**
+     * Look for a Export annotation and if there write an export directive.
+     *
+     * @param name
+     *            the function name
+     * @param defaultExportName
+     *            the export name if the annotation does not define a name
+     *
+     * @throws IOException
+     *             if any IOException occur
+     */
+    private void writeExport( FunctionName name, String defaultExportName ) throws IOException {
         Map<String,Object> export = functions.getExportAnannotation( name );
         if( export != null ) {
             String exportName = (String)export.get( "name" );
             if( exportName == null || exportName.isEmpty() ) {
-                exportName = method.getName();  // TODO naming conversion rule if no name was set
+                exportName = defaultExportName;  // TODO naming conversion rule if no name was set
             }
             JWebAssembly.LOGGER.fine( "Export " + name.fullName + " as '" + exportName + "'" );
             if( !exportNames.add( exportName ) ) {
