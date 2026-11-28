@@ -198,7 +198,7 @@ public class ModuleGenerator {
         Map<String,Object> annotationValues;
         if( (annotationValues = classFile.getAnnotation( JWebAssembly.REPLACE_ANNOTATION )) != null ) {
             String signatureName = (String)annotationValues.get( "value" );
-            if( signatureName != null && isVersionMatch( annotationValues ) ) {
+            if( signatureName != null && isConditionMatch( annotationValues ) ) {
                 classFileLoader.replace( signatureName, classFile );
             }
         }
@@ -206,7 +206,7 @@ public class ModuleGenerator {
         // check if this class extends another class with partial code
         if( (annotationValues = classFile.getAnnotation( JWebAssembly.PARTIAL_ANNOTATION )) != null ) {
             String signatureName = (String)annotationValues.get( "value" );
-            if( signatureName != null && isVersionMatch( annotationValues ) ) {
+            if( signatureName != null && isConditionMatch( annotationValues ) ) {
                 classFileLoader.partial( signatureName, classFile );
             }
         }
@@ -335,11 +335,28 @@ public class ModuleGenerator {
     }
 
     /**
-     * Check if an annotation's version constraints match the current Java version.
+     * Check if the constraints of a Replace or Partial annotation match the current Java version and the GC mode of the
+     * compiler.
      * @param annotationValues the annotation values map
-     * @return true if the version matches or no constraints are set
+     * @return true if the constraints match or no constraints are set
      */
-    private static boolean isVersionMatch( Map<String, Object> annotationValues ) {
+    private boolean isConditionMatch( Map<String, Object> annotationValues ) {
+        Object gcObj = annotationValues.get( "gc" ); // the name of the enum constant GcMode
+        if( gcObj != null ) {
+            switch( gcObj.toString() ) {
+                case "GC":
+                    if( !writer.options.useGC() ) {
+                        return false;
+                    }
+                    break;
+                case "NON_GC":
+                    if( writer.options.useGC() ) {
+                        return false;
+                    }
+                    break;
+                default:
+            }
+        }
         Object minObj = annotationValues.get( "minVersion" );
         Object maxObj = annotationValues.get( "maxVersion" );
         if( minObj instanceof Integer ) {
@@ -547,16 +564,25 @@ public class ModuleGenerator {
             }
             Map<String,Object> annotationValues;
             if( (annotationValues = method.getAnnotation( JWebAssembly.REPLACE_ANNOTATION )) != null ) {
-                if( isVersionMatch( annotationValues ) ) {
+                if( isConditionMatch( annotationValues ) ) {
                     functions.needThisParameter( name); // register this class that process the annotation of this replacement function not a second time. iSKnown() returns true now.
                     String signatureName = (String)annotationValues.get( "value" );
                     name = new FunctionName( signatureName );
                     functions.addReplacement( name, method );
+                    if( functions.replace( name, null ) == method && method.getAnnotation( JWebAssembly.IMPORT_ANNOTATION ) == null ) {
+                        // an explicit replacement has a higher priority as an import of a partial class, for example with a GcMode condition
+                        functions.removeImport( name );
+                    }
                 }
             }
             if( (annotationValues = method.getAnnotation( JWebAssembly.IMPORT_ANNOTATION )) != null ) {
                 if( !method.isStatic() ) {
                     throw new WasmException( "Import method must be static: " + name.fullName, -1 );
+                }
+                MethodInfo replacement = functions.replace( name, null );
+                if( replacement != null && replacement != method ) {
+                    // the method was already replaced by another method, the replacement has a higher priority
+                    return;
                 }
                 functions.markAsImport( name, annotationValues );
                 return;

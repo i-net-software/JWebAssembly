@@ -131,6 +131,19 @@ class FunctionManager {
     }
 
     /**
+     * Remove a previous import marker of the function, for example if the function is replaced with a method with code.
+     *
+     * @param name
+     *            the function name
+     */
+    void removeImport( @Nonnull FunctionName name ) {
+        FunctionState state = states.get( name );
+        if( state != null ) {
+            state.importAnannotation = null;
+        }
+    }
+
+    /**
      * Mark the function as export function and as needed.
      * 
      * @param name
