@@ -135,6 +135,28 @@ public abstract class WasmCodeBuilder {
     }
 
     /**
+     * Add a cast of the value on the top of the stack to the given type if the value is not already a sub type. This is
+     * only needed with GC. It is a pure WebAssembly cast without a ClassCastException.
+     *
+     * @param type
+     *            the required type, for example the type of a field
+     * @param javaCodePos
+     *            the code position/offset in the Java method
+     * @param lineNumber
+     *            the line number in the Java source code
+     */
+    protected void addCastToType( @Nonnull AnyType type, int javaCodePos, int lineNumber ) {
+        if( !options.useGC() || !(type instanceof StructType) ) {
+            return;
+        }
+        AnyType valueType = findValueTypeFromStack( 1, javaCodePos );
+        if( valueType == type || valueType == ValueType.eqref || valueType.isSubTypeOf( type ) ) {
+            return;
+        }
+        instructions.add( new WasmStructInstruction( StructOperator.CAST, (StructType)type, null, javaCodePos, lineNumber, types ) );
+    }
+
+    /**
      * Declare the THIS parameter with the given type and cast it at the start of the function to the real type of the
      * class. The code of the function use a local variable for THIS.
      * <p>

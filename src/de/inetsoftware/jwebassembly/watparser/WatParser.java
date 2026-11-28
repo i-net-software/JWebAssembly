@@ -320,6 +320,9 @@ public class WatParser extends WasmCodeBuilder {
                         }
                         if( fieldNameType == null ) {
                             fieldNameType = new NamedStorageType( ValueType.externref, "", fieldName );
+                        } else if( op == StructOperator.SET ) {
+                            // for example Unsafe.putObject() has the value as java/lang/Object but the field has a more specific type
+                            addCastToType( fieldNameType.getType(), javaCodePos, lineNumber );
                         }
                         addStructInstruction( op, typeName, fieldNameType, javaCodePos, lineNumber );
                         break;
