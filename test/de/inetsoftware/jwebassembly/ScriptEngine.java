@@ -79,9 +79,11 @@ public enum ScriptEngine {
 
     public static ScriptEngine[] testEngines() {
         ScriptEngine[] val = { //
+                        SpiderMonkeyGC, //
                         SpiderMonkey, //
                         NodeJS, //
                         // NodeWat, // disabled because https://github.com/AssemblyScript/wabt.js/issues/26
+                        SpiderMonkeyWatGC, //
                         SpiderMonkeyWat,//
                         //Wat2Wasm, // disable because GC is not implemented with the finalize spec
         };

@@ -46,11 +46,7 @@ public class ArrayOperations extends AbstractBaseTest {
     public static Collection<Object[]> data() {
         ArrayList<Object[]> list = new ArrayList<>();
 
-        ScriptEngine[] engines = ScriptEngine.testEngines();
-        engines = Arrays.copyOf( engines, engines.length + 2 );
-        engines[engines.length - 2] = ScriptEngine.SpiderMonkeyGC;
-        engines[engines.length - 1] = ScriptEngine.SpiderMonkeyWatGC;
-        for( ScriptEngine script : engines ) {
+        for( ScriptEngine script : ScriptEngine.testEngines() ) {
             addParam( list, script, "length" );
             addParam( list, script, "cloneIntArray" );
             addParam( list, script, "cloneObjectArray" );
@@ -99,7 +95,6 @@ public class ArrayOperations extends AbstractBaseTest {
     @Test
     @Override
     public void test() {
-        Assume.assumeFalse( getScriptEngine().name().endsWith( "GC" ) );
         super.test();
     }
 
