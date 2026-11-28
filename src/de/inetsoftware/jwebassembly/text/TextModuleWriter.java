@@ -965,6 +965,11 @@ public class TextModuleWriter extends ModuleWriter {
             case NEW_ARRAY:
                 operation = "new_default";
                 break;
+            case COPY:
+                String nativeName = normalizeName( type.getNativeArrayType().toString() );
+                newline( methodOutput );
+                methodOutput.append( "array.copy " ).append( nativeName ).append( ' ' ).append( nativeName ); // destination, source
+                return;
             default:
                 throw new Error( "Unknown operator: " + op );
         }

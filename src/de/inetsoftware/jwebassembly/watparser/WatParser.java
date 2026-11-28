@@ -345,6 +345,22 @@ public class WatParser extends WasmCodeBuilder {
                         type = ((ArrayType)getTypeManager().valueOf( typeName )).getArrayType();
                         addArrayInstruction( "array.get".equals( tok ) ? ArrayOperator.GET : ArrayOperator.SET, type, javaCodePos, lineNumber );
                         break;
+                    case "array.copy":
+                        // the Java array type, for example [C, the stack contains the native arrays (field .array)
+                        typeName = get( tokens, ++i );
+                        type = ((ArrayType)getTypeManager().valueOf( typeName )).getArrayType();
+                        addArrayInstruction( ArrayOperator.COPY, type, javaCodePos, lineNumber );
+                        break;
+                    case "ref.cast":
+                        // Java cast with ClassCastException
+                        typeName = get( tokens, ++i );
+                        addStructInstruction( StructOperator.CAST, typeName, null, javaCodePos, lineNumber );
+                        break;
+                    case "ref.test":
+                        // Java instanceof, the result is an i32
+                        typeName = get( tokens, ++i );
+                        addStructInstruction( StructOperator.INSTANCEOF, typeName, null, javaCodePos, lineNumber );
+                        break;
                     default:
                         throw new WasmException( "Unknown WASM token: " + tok, lineNumber );
                 }

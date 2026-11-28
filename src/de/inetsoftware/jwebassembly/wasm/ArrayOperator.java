@@ -29,4 +29,6 @@ public enum ArrayOperator {
     SET,
     LEN,
     NEW_ARRAY,
+    /** array.copy, copy elements between native arrays of the same type, only GC */
+    COPY,
 }

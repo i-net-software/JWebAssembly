@@ -201,6 +201,7 @@ class WasmArrayInstruction extends WasmInstruction {
                 }
                 return type;
             case SET:
+            case COPY:
                 return null;
             case LEN:
                 return ValueType.i32;
@@ -225,6 +226,8 @@ class WasmArrayInstruction extends WasmInstruction {
                 return 1;
             case SET:
                 return 3;
+            case COPY:
+                return 5;
             default:
                 throw new WasmException( "Unknown array operation: " + op, -1 );
         }
@@ -248,6 +251,9 @@ class WasmArrayInstruction extends WasmInstruction {
                 return new AnyType[] { arrayType };
             case SET:
                 return new AnyType[] { arrayType, ValueType.i32, type };
+            case COPY:
+                AnyType nativeArray = arrayType.getNativeArrayType();
+                return new AnyType[] { nativeArray, ValueType.i32, nativeArray, ValueType.i32, ValueType.i32 }; // dest, destPos, src, srcPos, length
             default:
                 throw new WasmException( "Unknown array operation: " + op, -1 );
         }

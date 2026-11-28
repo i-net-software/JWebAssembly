@@ -1551,6 +1551,11 @@ public class BinaryModuleWriter extends ModuleWriter implements InstructionOpcod
             case NEW_ARRAY:
                 opCode = ARRAY_NEW_DEFAULT;
                 break;
+            case COPY:
+                codeStream.writeOpCode( ARRAY_COPY );
+                codeStream.writeValueType( type.getNativeArrayType() ); // destination
+                codeStream.writeValueType( type.getNativeArrayType() ); // source
+                return;
             default:
                 throw new Error( "Unknown operator: " + op );
         }
