@@ -860,6 +860,10 @@ public class TypeManager {
                     // nothing
                     break;
                 case array:
+                    // arrays of reference types are covariant: Foo[][] instanceof Bar[][], Object[][], Object[] and Object if Foo extends Bar
+                    for( StructType parent = getParent(); parent != null; parent = parent.getParent() ) {
+                        instanceOFs.add( parent );
+                    }
                     HashSet<String> allNeededFields = new HashSet<>();
                     listStructFields( "java/lang/Object", functions, types, classFileLoader, allNeededFields );
                     fields.add( ((ArrayType)this).getNativeFieldName() );
