@@ -272,7 +272,10 @@ public class TypeManager {
             resortTypes( types );
         }
         types.addAll( interfaces );
-        int interfaceCode = (useGC ? structTypes.get( "java/lang/Object" ) : ValueType.externref).getCode();
+        // with GC an interface reference is a reference to java/lang/Object. A module without any object (only static
+        // code with primitive types) has no struct types.
+        AnyType interfaceType = useGC ? structTypes.get( "java/lang/Object" ) : ValueType.externref;
+        int interfaceCode = interfaceType != null ? interfaceType.getCode() : ValueType.eqref.getCode();
 
         for( StructType type : types ) {
             JWebAssembly.LOGGER.fine( "write type: " + type.name );
