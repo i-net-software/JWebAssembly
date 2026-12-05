@@ -1,5 +1,5 @@
 /*
- * Copyright 2023 Volker Berlin (i-net software)
+ * Copyright 2023 - 2026 Volker Berlin (i-net software)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,12 +20,10 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.logging.Level;
 
 import org.junit.ClassRule;
 import org.junit.runners.Parameterized.Parameters;
 
-import de.inetsoftware.jwebassembly.JWebAssembly;
 import de.inetsoftware.jwebassembly.ScriptEngine;
 import de.inetsoftware.jwebassembly.WasmRule;
 import de.inetsoftware.jwebassembly.api.annotation.Export;
@@ -49,6 +47,19 @@ public class VarHandleTest extends AbstractBaseTest {
         ArrayList<Object[]> list = new ArrayList<>();
         for( ScriptEngine script : ScriptEngine.testEngines() ) {
             addParam( list, script, "set" );
+            addParam( list, script, "intGetSet" );
+            addParam( list, script, "intCompareAndSet" );
+            addParam( list, script, "intCompareAndExchange" );
+            addParam( list, script, "intGetAndOperations" );
+            addParam( list, script, "longGetAndOperations" );
+            addParam( list, script, "floatOperations" );
+            addParam( list, script, "doubleOperations" );
+            addParam( list, script, "booleanOperations" );
+            addParam( list, script, "referenceOperations" );
+            addParam( list, script, "intArray" );
+            addParam( list, script, "longArray" );
+            addParam( list, script, "objectArray" );
+            addParam( list, script, "fences" );
         }
         rule.setTestParameters( list );
 
@@ -58,12 +69,37 @@ public class VarHandleTest extends AbstractBaseTest {
     static class TestClass {
 
         private static final VarHandle STR;
+
+        private static final VarHandle INT;
+
+        private static final VarHandle LONG;
+
+        private static final VarHandle FLOAT;
+
+        private static final VarHandle DOUBLE;
+
+        private static final VarHandle BOOL;
+
+        private static final VarHandle OBJ;
+
+        private static final VarHandle INT_ARRAY  = MethodHandles.arrayElementVarHandle( int[].class );
+
+        private static final VarHandle LONG_ARRAY = MethodHandles.arrayElementVarHandle( long[].class );
+
+        private static final VarHandle OBJ_ARRAY  = MethodHandles.arrayElementVarHandle( Object[].class );
+
         static {
             try {
                 MethodHandles.Lookup l = MethodHandles.lookup();
-                STR = l.findVarHandle(TestData.class, "str", String.class);
-            } catch (ReflectiveOperationException e) {
-                throw new ExceptionInInitializerError(e);
+                STR = l.findVarHandle( TestData.class, "str", String.class );
+                INT = l.findVarHandle( TestData.class, "i", int.class );
+                LONG = l.findVarHandle( TestData.class, "l", long.class );
+                FLOAT = l.findVarHandle( TestData.class, "f", float.class );
+                DOUBLE = l.findVarHandle( TestData.class, "d", double.class );
+                BOOL = l.findVarHandle( TestData.class, "b", boolean.class );
+                OBJ = l.findVarHandle( TestData.class, "obj", Object.class );
+            } catch( ReflectiveOperationException e ) {
+                throw new ExceptionInInitializerError( e );
             }
         }
 
@@ -73,9 +109,181 @@ public class VarHandleTest extends AbstractBaseTest {
             STR.set( data, "abc" );
             return JSObject.domString( data.str );
         }
+
+        @Export
+        static int intGetSet() {
+            TestData data = new TestData();
+            INT.set( data, 5 );
+            INT.setRelease( data, (int)INT.get( data ) + 1 );
+            INT.setOpaque( data, (int)INT.getAcquire( data ) * 2 );
+            INT.setVolatile( data, (int)INT.getVolatile( data ) + (int)INT.getOpaque( data ) + 1 );
+            return data.i;
+        }
+
+        @Export
+        static int intCompareAndSet() {
+            TestData data = new TestData();
+            data.i = 3;
+            boolean a = INT.compareAndSet( data, 3, 7 );
+            boolean b = INT.compareAndSet( data, 3, 9 ); // fails
+            boolean c = INT.weakCompareAndSet( data, 7, 11 );
+            boolean d = INT.weakCompareAndSetPlain( data, 11, 12 );
+            boolean e = INT.weakCompareAndSetAcquire( data, 12, 13 );
+            boolean f = INT.weakCompareAndSetRelease( data, 1, 14 ); // fails
+            return (a ? 1 : 0) + (b ? 2 : 0) + (c ? 4 : 0) + (d ? 8 : 0) + (e ? 16 : 0) + (f ? 32 : 0) + data.i * 100;
+        }
+
+        @Export
+        static int intCompareAndExchange() {
+            TestData data = new TestData();
+            data.i = 3;
+            int a = (int)INT.compareAndExchange( data, 3, 7 );
+            int b = (int)INT.compareAndExchange( data, 3, 9 ); // fails
+            int c = (int)INT.compareAndExchangeAcquire( data, 7, 5 );
+            int d = (int)INT.compareAndExchangeRelease( data, 7, 6 ); // fails
+            return a + 10 * (b + 10 * (c + 10 * (d + 10 * data.i)));
+        }
+
+        @Export
+        static int intGetAndOperations() {
+            TestData data = new TestData();
+            data.i = 12;
+            int a = (int)INT.getAndAdd( data, 5 );
+            int b = (int)INT.getAndBitwiseOr( data, 0x20 );
+            int c = (int)INT.getAndBitwiseAnd( data, 0x0F );
+            int d = (int)INT.getAndBitwiseXor( data, 0xFF );
+            int e = (int)INT.getAndSet( data, 3 );
+            int f = (int)INT.getAndAddAcquire( data, 2 );
+            int g = (int)INT.getAndSetRelease( data, 9 );
+            return a + 31 * (b + 31 * (c + 31 * (d + 31 * (e + 31 * (f + 31 * (g + 31 * data.i))))));
+        }
+
+        @Export
+        static long longGetAndOperations() {
+            TestData data = new TestData();
+            data.l = 0x1_0000_0000L;
+            boolean ok = LONG.compareAndSet( data, 0x1_0000_0000L, 12L );
+            boolean fail = LONG.compareAndSet( data, 0x1_0000_0000L, 13L );
+            long a = (long)LONG.getAndAdd( data, 5L );
+            long b = (long)LONG.getAndBitwiseOr( data, 0x2_0000_0000L );
+            long c = (long)LONG.getAndBitwiseAnd( data, 0x2_0000_000FL );
+            long d = (long)LONG.getAndBitwiseXor( data, 0xFFL );
+            long e = (long)LONG.getAndSet( data, 3L );
+            long f = (long)LONG.compareAndExchange( data, 3L, 4L );
+            return (ok ? 1 : 0) + (fail ? 2 : 0) + 31 * (a + 31 * (b + 31 * (c + 31 * (d + 31 * (e + 31 * (f + 31 * (long)LONG.get( data ) ))))));
+        }
+
+        @Export
+        static float floatOperations() {
+            TestData data = new TestData();
+            data.f = 1.5F;
+            boolean ok = FLOAT.compareAndSet( data, 1.5F, 2.5F );
+            boolean fail = FLOAT.compareAndSet( data, 1.5F, 3.5F );
+            float a = (float)FLOAT.getAndAdd( data, 0.25F );
+            float b = (float)FLOAT.getAndSet( data, 7F );
+            return (ok ? 1 : 0) + (fail ? 2 : 0) + 10 * a + 100 * b + 1000 * data.f;
+        }
+
+        @Export
+        static double doubleOperations() {
+            TestData data = new TestData();
+            data.d = 1.5;
+            boolean ok = DOUBLE.compareAndSet( data, 1.5, 2.5 );
+            boolean fail = DOUBLE.compareAndSet( data, 1.5, 3.5 );
+            double a = (double)DOUBLE.getAndAdd( data, 0.25 );
+            double b = (double)DOUBLE.compareAndExchange( data, 2.75, 7.0 );
+            return (ok ? 1 : 0) + (fail ? 2 : 0) + 10 * a + 100 * b + 1000 * (double)DOUBLE.getAcquire( data );
+        }
+
+        @Export
+        static int booleanOperations() {
+            TestData data = new TestData();
+            boolean ok = BOOL.compareAndSet( data, false, true );
+            boolean fail = BOOL.compareAndSet( data, false, true );
+            boolean a = (boolean)BOOL.getAndBitwiseXor( data, true );
+            boolean b = (boolean)BOOL.getAndBitwiseOr( data, true );
+            boolean c = (boolean)BOOL.getAndBitwiseAnd( data, false );
+            return (ok ? 1 : 0) + (fail ? 2 : 0) + (a ? 4 : 0) + (b ? 8 : 0) + (c ? 16 : 0) + (data.b ? 32 : 0);
+        }
+
+        @Export
+        static int referenceOperations() {
+            TestData data = new TestData();
+            Object o1 = new Object();
+            Object o2 = new Object();
+            Object o3 = new Object();
+            data.obj = o1;
+            boolean ok = OBJ.compareAndSet( data, o1, o2 );
+            boolean fail = OBJ.compareAndSet( data, o1, o3 );
+            Object a = OBJ.getAndSet( data, o3 );
+            Object b = OBJ.compareAndExchange( data, o3, o1 );
+            Object c = OBJ.compareAndExchange( data, o3, o2 ); // fails
+            Object d = OBJ.getAcquire( data );
+            return (ok ? 1 : 0) + (fail ? 2 : 0) + (a == o2 ? 4 : 0) + (b == o3 ? 8 : 0) + (c == o1 ? 16 : 0) + (d == o1 ? 32 : 0);
+        }
+
+        @Export
+        static int intArray() {
+            int[] array = new int[4];
+            INT_ARRAY.set( array, 1, 5 );
+            INT_ARRAY.setRelease( array, 2, (int)INT_ARRAY.getAcquire( array, 1 ) + 1 );
+            boolean ok = INT_ARRAY.compareAndSet( array, 2, 6, 7 );
+            boolean fail = INT_ARRAY.compareAndSet( array, 2, 6, 8 );
+            int a = (int)INT_ARRAY.getAndAdd( array, 3, 10 );
+            int b = (int)INT_ARRAY.compareAndExchange( array, 3, 10, 11 );
+            int c = (int)INT_ARRAY.getAndSet( array, 0, 4 );
+            INT_ARRAY.setVolatile( array, 1, (int)INT_ARRAY.getVolatile( array, 1 ) * 3 );
+            return (ok ? 1 : 0) + (fail ? 2 : 0) + 4 * (a + 31 * (b + 31 * (c + 31 * (array[0] + 31 * (array[1] + 31 * (array[2] + 31 * array[3]))))));
+        }
+
+        @Export
+        static long longArray() {
+            long[] array = new long[3];
+            LONG_ARRAY.set( array, 0, 0x1_0000_0000L );
+            boolean ok = LONG_ARRAY.compareAndSet( array, 0, 0x1_0000_0000L, 5L );
+            long a = (long)LONG_ARRAY.getAndAdd( array, 1, 7L );
+            long b = (long)LONG_ARRAY.getAndBitwiseOr( array, 2, 0x3_0000_0000L );
+            return (ok ? 1 : 0) + 2 * (a + 31 * (b + 31 * (array[0] + 31 * (array[1] + 31 * array[2]))));
+        }
+
+        @Export
+        static int objectArray() {
+            Object[] array = new Object[3];
+            Object o1 = new Object();
+            Object o2 = new Object();
+            OBJ_ARRAY.setRelease( array, 0, o1 );
+            boolean ok = OBJ_ARRAY.compareAndSet( array, 1, null, o2 );
+            boolean fail = OBJ_ARRAY.compareAndSet( array, 1, null, o1 );
+            Object a = OBJ_ARRAY.getAndSet( array, 2, o1 );
+            Object b = OBJ_ARRAY.getAcquire( array, 0 );
+            Object c = OBJ_ARRAY.get( array, 1 );
+            return (ok ? 1 : 0) + (fail ? 2 : 0) + (a == null ? 4 : 0) + (b == o1 ? 8 : 0) + (c == o2 ? 16 : 0) + (array[2] == o1 ? 32 : 0);
+        }
+
+        @Export
+        static int fences() {
+            VarHandle.fullFence();
+            VarHandle.acquireFence();
+            VarHandle.releaseFence();
+            VarHandle.loadLoadFence();
+            VarHandle.storeStoreFence();
+            return 42;
+        }
     }
 
     static class TestData {
-        String str;
+        String  str;
+
+        int     i;
+
+        long    l;
+
+        float   f;
+
+        double  d;
+
+        boolean b;
+
+        Object  obj;
     }
 }
