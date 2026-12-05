@@ -51,6 +51,7 @@ public class ArrayOperations extends AbstractBaseTest {
             addParam( list, script, "cloneIntArray" );
             addParam( list, script, "cloneObjectArray" );
             addParam( list, script, "loopByte" );
+            addParam( list, script, "byteArraySign" );
             addParam( list, script, "loopShort" );
             addParam( list, script, "loopChar" );
             addParam( list, script, "loopInt" );
@@ -111,6 +112,23 @@ public class ArrayOperations extends AbstractBaseTest {
             byte sum = 0;
             for( byte i : data ) {
                 sum += i;
+            }
+            return sum;
+        }
+
+        /**
+         * The values of a byte array are signed. The sum is an int, that a missing sign extension is not hidden by the
+         * cast to byte. Used, for example, by StringCoding.hasNegatives() of Java 11.
+         */
+        @Export
+        static int byteArraySign() {
+            byte[] data = {(byte)0xC3, -1, 127, -128};
+            int sum = 0;
+            for( byte b : data ) {
+                sum = sum * 1000 + b;
+                if( b < 0 ) {
+                    sum++;
+                }
             }
             return sum;
         }

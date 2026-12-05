@@ -102,7 +102,7 @@ class WasmArrayInstruction extends WasmInstruction {
                     } else {
                         switch( (ValueType)type ) {
                             case i8:
-                                cmd = "new Uint8Array(l)";
+                                cmd = "new Int8Array(l)"; // Java bytes are signed
                                 break;
                             case i16:
                                 cmd = "new Int16Array(l)";
