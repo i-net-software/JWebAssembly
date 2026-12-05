@@ -26,7 +26,9 @@ import java.io.IOException;
  */
 public class StringConcatFactoryBootstrap extends BootstrapMethod {
 
-    private final String recipe;
+    private final String   recipe;
+
+    private final Object[] constants;
 
     /**
      * Create an instance.
@@ -36,8 +38,21 @@ public class StringConcatFactoryBootstrap extends BootstrapMethod {
 
         // occur in Java 11
         int argCount = input.readUnsignedShort();
-        assert argCount == 1;
         recipe = (String)constantPool.get( input.readUnsignedShort() );
+        // the additional static arguments are the constants for the \2 tags of the recipe
+        constants = new Object[argCount - 1];
+        for( int i = 0; i < constants.length; i++ ) {
+            constants[i] = constantPool.get( input.readUnsignedShort() );
+        }
+    }
+
+    /**
+     * Get the constants for the \2 tags of the recipe in the order of the tags.
+     *
+     * @return the constants
+     */
+    public Object[] getConstants() {
+        return constants;
     }
 
     /**

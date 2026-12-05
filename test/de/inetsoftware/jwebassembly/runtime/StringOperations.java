@@ -47,6 +47,7 @@ public class StringOperations extends AbstractBaseTest {
             addParam( list, script, "exportString", "abc äöü 𝟘" );
             addParam( list, script, "exportStringLength", "abc äöü 𝟘" );
             addParam( list, script, "exportStringConcat", "abc", 42, "xyz" );
+            addParam( list, script, "concatMixed" );
         }
         rule.setTestParameters( list );
         return list;
@@ -97,6 +98,23 @@ public class StringOperations extends AbstractBaseTest {
         @Export
         static String exportStringConcat( String a, int b, String c ) {
             return a + b + c;
+        }
+
+        /**
+         * With Java 9 and higher the concat is compiled to invokedynamic of StringConcatFactory. Every argument is a
+         * \1 tag in the recipe. A literal that contains the tag chars is passed as constant with a \2 tag.
+         */
+        @Export
+        static DOMString concatMixed() {
+            boolean bool = true;
+            char ch = 'x';
+            long l = 1234567890123L;
+            short s = -7;
+            Object obj = null;
+            String str = "end";
+            int[] counter = { 5 };
+            String result = "<" + bool + ch + l + ',' + s + obj + "\u0001\u0002" + counter[0]++ + str + counter[0] + ">";
+            return JSObject.domString( result.replace( '\u0001', '1' ).replace( '\u0002', '2' ) );
         }
 
     }

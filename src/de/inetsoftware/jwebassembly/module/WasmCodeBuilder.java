@@ -1163,11 +1163,17 @@ public abstract class WasmCodeBuilder {
                 addDupInstruction( false, javaCodePos, lineNumber );
                 addCallInstruction( new FunctionName( "java/lang/StringBuilder", "<init>", "()V" ), true, javaCodePos, lineNumber );
 
-                // Process the recipe: literal chars and \1..\paramCount tags for arguments
+                // Process the recipe: literal chars, \1 tags for the next argument and \2 tags for the next constant
+                Object[] constants = ((StringConcatFactoryBootstrap)method).getConstants();
+                int argNum = 0;
+                int constNum = 0;
                 StringBuilder literalBuf = new StringBuilder();
                 for( int i = 0; i < recipe.length(); i++ ) {
                     char ch = recipe.charAt( i );
-                    if( ch == 1 || ch == 2 ) {
+                    if( ch == 2 ) {
+                        // a constant is like a literal
+                        literalBuf.append( constants[constNum++] );
+                    } else if( ch == 1 ) {
                         // flush accumulated literal
                         if( literalBuf.length() > 0 ) {
                             addConstInstruction( literalBuf.toString(), javaCodePos, lineNumber );
@@ -1175,9 +1181,8 @@ public abstract class WasmCodeBuilder {
                             literalBuf.setLength( 0 );
                         }
                         // append argument from temp variable
-                        int argNum = ch - 1;
                         instructions.add( new WasmLoadStoreInstruction( VariableOperator.get, tempSlots[argNum], localVariables, javaCodePos, lineNumber ) );
-                        String jvmDesc = paramDescs.get( argNum );
+                        String jvmDesc = paramDescs.get( argNum++ );
                         addCallInstruction( new FunctionName( "java/lang/StringBuilder", "append", getStringBuilderAppendSignature( jvmDesc ) ), true, javaCodePos, lineNumber );
                     } else {
                         literalBuf.append( ch );
