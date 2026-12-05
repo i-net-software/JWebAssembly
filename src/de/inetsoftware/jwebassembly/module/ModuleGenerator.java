@@ -24,6 +24,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -92,6 +93,12 @@ public class ModuleGenerator {
     private final JavaMethodWasmCodeBuilder javaCodeBuilder;
 
     private final WatParser                 watParser;
+
+    /**
+     * Synthetic functions with WAT code which was empty on scanning, for example because the static code with the
+     * target of a VarHandle was not scanned yet.
+     */
+    private final List<SyntheticFunctionName> pendingSynthetics = new ArrayList<>();
 
     private String                          sourceFile;
 
@@ -226,15 +233,50 @@ public class ModuleGenerator {
     }
 
     /**
+     * Get the next function that should be scanned. If there is no more function then the pending synthetic functions
+     * are scanned again because the scan of other functions can provide the missing information for its code.
+     *
+     * @return the next function or null if all is scanned
+     */
+    @Nullable
+    private FunctionName nextScanLater() {
+        FunctionName next = functions.nextScannLater();
+        while( next == null && rescanPendingSynthetics() ) {
+            next = functions.nextScannLater();
+        }
+        return next;
+    }
+
+    /**
+     * Scan the synthetic functions again whose WAT code was empty on the last scan. The code can need further
+     * functions, for example the imports for struct access in the non-GC mode.
+     *
+     * @return true, if the code of any function is now available
+     */
+    private boolean rescanPendingSynthetics() {
+        boolean found = false;
+        for( Iterator<SyntheticFunctionName> it = pendingSynthetics.iterator(); it.hasNext(); ) {
+            SyntheticFunctionName synth = it.next();
+            className = synth.className;
+            methodName = synth.methodName;
+            if( !synth.getCodeBuilder( watParser ).getInstructions().isEmpty() ) {
+                it.remove();
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    /**
      * Scan all needed methods/functions in a loop. If the scan find more needed content then the loop continue.
-     * 
+     *
      * @throws IOException
      *             if any I/O error occur
      */
     private void scanFunctions() throws IOException {
         FunctionName next;
         NEXT:
-        while( (next = functions.nextScannLater()) != null ) {
+        while( (next = nextScanLater()) != null ) {
             className = next.className;
             methodName = next.methodName;
             JWebAssembly.LOGGER.fine( "scan " + next.signatureName );
@@ -265,7 +307,9 @@ public class ModuleGenerator {
             if( next instanceof SyntheticFunctionName ) {
                 SyntheticFunctionName synth = (SyntheticFunctionName)next;
                 if( synth.hasWasmCode() ) {
-                    synth.getCodeBuilder( watParser );
+                    if( synth.getCodeBuilder( watParser ).getInstructions().isEmpty() ) {
+                        pendingSynthetics.add( synth );
+                    }
                 } else {
                     functions.markAsImport( synth, synth.getAnnotation() );
                 }
