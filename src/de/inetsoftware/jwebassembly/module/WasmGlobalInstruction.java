@@ -1,5 +1,5 @@
 /*
-   Copyright 2018 - 2022 Volker Berlin (i-net software)
+   Copyright 2018 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,6 +39,8 @@ class WasmGlobalInstruction extends WasmInstruction {
 
     private FunctionName clinit;
 
+    private FunctionManager functions;
+
     /**
      * Create an instance of a load/store instruction
      * 
@@ -50,17 +52,21 @@ class WasmGlobalInstruction extends WasmInstruction {
      *            the type of the static field
      * @param clinit
      *            a reference to the class/static constructor which should executed before access a static field
+     * @param functions
+     *            the function manager to check on writing if the static constructor is used. The static constructors
+     *            are marked as used after the scan of all functions.
      * @param javaCodePos
      *            the code position/offset in the Java method
      * @param lineNumber
      *            the line number in the Java source code
      */
-    WasmGlobalInstruction( boolean load, @Nonnull FunctionName name, AnyType type, @Nullable FunctionName clinit, int javaCodePos, int lineNumber ) {
+    WasmGlobalInstruction( boolean load, @Nonnull FunctionName name, AnyType type, @Nullable FunctionName clinit, @Nullable FunctionManager functions, int javaCodePos, int lineNumber ) {
         super( javaCodePos, lineNumber );
         this.load = load;
         this.name = name;
         this.type = type;
         this.clinit = clinit;
+        this.functions = functions;
     }
 
     /**
@@ -86,7 +92,7 @@ class WasmGlobalInstruction extends WasmInstruction {
      */
     @Override
     public void writeTo( @Nonnull ModuleWriter writer ) throws IOException {
-        if( clinit != null ) {
+        if( clinit != null && (functions == null || functions.isUsed( clinit )) ) {
             writer.writeFunctionCall( clinit, clinit.signatureName );
         }
         writer.writeGlobalAccess( load, name, type );

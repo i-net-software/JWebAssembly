@@ -561,15 +561,8 @@ public abstract class WasmCodeBuilder {
     protected void addGlobalInstruction( boolean load, Member ref, int javaCodePos, int lineNumber ) {
         FunctionName name = new FunctionName( ref );
         AnyType type = new ValueTypeParser( ref.getType(), types ).next();
-        FunctionName clinit;
-        if( load ) {
-            clinit = new FunctionName( name.className, CLASS_INIT, "()V" );
-            if( !functions.isUsed( clinit ) ) {
-                clinit = null;
-            }
-        } else {
-            clinit = null;
-        }
+        // the static constructors are marked as used after the scan of all functions, the check if it used is done on writing
+        FunctionName clinit = load ? new FunctionName( name.className, CLASS_INIT, "()V" ) : null;
         addGlobalInstruction( load, name, type, clinit, javaCodePos, lineNumber );
     }
 
@@ -590,7 +583,7 @@ public abstract class WasmCodeBuilder {
      *            the line number in the Java source code
      */
     protected void addGlobalInstruction( boolean load, FunctionName name, AnyType type, FunctionName clinit, int javaCodePos, int lineNumber ) {
-        instructions.add( new WasmGlobalInstruction( load, name, type, clinit, javaCodePos, lineNumber ) );
+        instructions.add( new WasmGlobalInstruction( load, name, type, clinit, functions, javaCodePos, lineNumber ) );
         functions.markClassAsUsed( name.className );
     }
 

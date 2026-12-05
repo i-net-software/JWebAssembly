@@ -250,6 +250,18 @@ public class ModuleGenerator {
                 functions.markAsNeededAndReplaceIfExists( newArray );
                 next = newArray;
             }
+            if( !(next instanceof SyntheticFunctionName) && EnumConstantsFunctionName.SIGNATURE_NAME.equals( next.signatureName ) ) {
+                // Class.getEnumConstants(), the compiler creates the code for all enum types
+                EnumConstantsFunctionName enumConstants = new EnumConstantsFunctionName( types, classFileLoader, functions );
+                functions.markAsNeededAndReplaceIfExists( enumConstants );
+                next = enumConstants;
+            }
+            if( !(next instanceof SyntheticFunctionName) && SuperClassFunctionName.SIGNATURE_NAME.equals( next.signatureName ) ) {
+                // Class.getSuperclass(), the compiler creates the code for all types
+                SuperClassFunctionName superClass = new SuperClassFunctionName( types, classFileLoader );
+                functions.markAsNeededAndReplaceIfExists( superClass );
+                next = superClass;
+            }
             if( next instanceof SyntheticFunctionName ) {
                 SyntheticFunctionName synth = (SyntheticFunctionName)next;
                 if( synth.hasWasmCode() ) {

@@ -1,5 +1,5 @@
 /*
-   Copyright 2020 - 2023 Volker Berlin (i-net software)
+   Copyright 2020 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -300,9 +300,22 @@ class ReplacementForClass<T> {
 
     /**
      * Replacement of the Java methods getSuperclass()
+     *
+     * @return the super class or null for Object, interfaces and primitive types
      */
-    @WasmTextCode( "unreachable" ) // TODO
-    public native Class<? super T> getSuperclass();
+    public ReplacementForClass<?> getSuperclass() {
+        int superIdx = superClassIndex( classIdx );
+        return superIdx >= 0 ? classConstant( superIdx ) : null;
+    }
+
+    /**
+     * Get the class index of the super class. The compiler creates the code for this method (SuperClassFunctionName).
+     *
+     * @param classIdx
+     *            the class index
+     * @return the class index of the super class or -1
+     */
+    private static native int superClassIndex( int classIdx );
 
     /**
      * Replacement of the Java methods getPackage()
@@ -572,6 +585,36 @@ class ReplacementForClass<T> {
      */
     @WasmTextCode( "unreachable" ) // TODO
     native Map<String, T> enumConstantDirectory();
+
+    /**
+     * Replacement of the Java method {@link Class#getEnumConstants()}
+     *
+     * @return the enum constants or null if this class is not an enum
+     */
+    public T[] getEnumConstants() {
+        T[] values = getEnumConstantsShared();
+        return (values != null) ? values.clone() : null;
+    }
+
+    /**
+     * Replacement of the Java method getEnumConstantsShared(). The result is shared and should not modify.
+     *
+     * @return the enum constants or null if this class is not an enum
+     */
+    @SuppressWarnings( "unchecked" )
+    T[] getEnumConstantsShared() {
+        return (T[])enumConstants( classIdx );
+    }
+
+    /**
+     * Get the value of the synthetic static field $VALUES of the enum class. The compiler creates the code for this
+     * method (EnumConstantsFunctionName).
+     *
+     * @param classIdx
+     *            the class index of the enum class
+     * @return the shared array or null if not an enum
+     */
+    private static native Object enumConstants( int classIdx );
 
     /**
      * Replacement of the Java method cast(Object)

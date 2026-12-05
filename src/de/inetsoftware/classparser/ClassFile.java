@@ -166,8 +166,12 @@ public class ClassFile {
         for( int i = 0; i < constantPool.size(); i++ ) {
             Object obj = constantPool.get( i );
             if( obj instanceof ConstantClass ) {
-                if( ((ConstantClass)obj).getName().equals( origClassName ) ) {
+                String name = ((ConstantClass)obj).getName();
+                if( name.equals( origClassName ) ) {
                     constantPool.set( i, thisClass );
+                } else if( name.startsWith( "[" ) && name.contains( origSignature ) ) {
+                    // array of the class, for example in a StackMapTable
+                    constantPool.set( i, new ConstantClass( name.replace( origSignature, thisSignature ) ) );
                 }
             } else if( obj instanceof ConstantRef ) {
                 ConstantRef ref = (ConstantRef)obj;

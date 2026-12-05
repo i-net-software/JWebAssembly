@@ -463,6 +463,19 @@ class FunctionManager {
     }
 
     /**
+     * Get the alias of the method, for example the method of a super interface.
+     *
+     * @param name
+     *            the original name
+     * @return the alias or null
+     */
+    @Nullable
+    FunctionName getAlias( @Nonnull FunctionName name ) {
+        FunctionState state = states.get( name );
+        return state == null ? null : state.alias;
+    }
+
+    /**
      * Check if there is a replacement method
      * 
      * @param name

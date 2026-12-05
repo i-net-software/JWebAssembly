@@ -107,6 +107,8 @@ public class ControlFlowOperators extends AbstractBaseTest {
             addParam( list, script, "stringSwitchContinue2" );
             addParam( list, script, "stringSwitchContinueDefault" );
             addParam( list, script, "switchBreakInNestedIf" );
+            addParam( list, script, "switchContinueInIfElse" );
+            addParam( list, script, "lookupSwitchWithoutDefault" );
         }
         rule.setTestParameters( list );
         return list;
@@ -1009,6 +1011,196 @@ public class ControlFlowOperators extends AbstractBaseTest {
                     return ch;
             }
             return -2;
+        }
+
+        @Export
+        static int switchContinueInIfElse() {
+            int result = 0;
+            result = result * 31 + switchContinueInIfElse( "(0" ); // group first, head is null
+            result = result * 31 + switchContinueInIfElse( "a(0" ); // group after an atom
+            result = result * 31 + switchContinueInIfElse( "((.0" );
+            result = result * 31 + switchContinueInIfElse( "[$(|" );
+            return result;
+        }
+
+        /**
+         * A lookupswitch with a continue from the IF and the ELSE branch in a case like in
+         * java.util.regex.Pattern.sequence() of Java 11.
+         */
+        private static int switchContinueInIfElse( String pattern ) {
+            int[] temp = new int[pattern.length() + 2];
+            for( int i = 0; i < pattern.length(); i++ ) {
+                temp[i] = pattern.charAt( i );
+            }
+            int cursor = 0;
+            int head = 0;
+            int tail = 0;
+            int node;
+            int count = 0;
+            LOOP: for( ;; ) {
+                int ch = temp[cursor];
+                switch( ch ) {
+                    case '(':
+                        cursor++;
+                        node = cursor < 0 ? 0 : cursor;
+                        if( node == 0 ) {
+                            continue;
+                        }
+                        if( head == 0 ) {
+                            head = node;
+                        } else {
+                            count += tail;
+                        }
+                        tail = node * 2;
+                        count++;
+                        continue;
+                    case '$':
+                        cursor++;
+                        node = 3;
+                        break;
+                    case ')':
+                    case '|':
+                        break LOOP;
+                    case '*':
+                    case '+':
+                    case '?':
+                        return -1;
+                    case '.':
+                        cursor++;
+                        node = 4;
+                        break;
+                    case '[':
+                        cursor++;
+                        node = 5;
+                        break;
+                    case '\\':
+                        cursor++;
+                        node = 6;
+                        break;
+                    case '^':
+                        cursor++;
+                        node = 7;
+                        break;
+                    case ']':
+                    case '}':
+                        cursor++;
+                        node = 8;
+                        break;
+                    case 0:
+                        if( cursor >= pattern.length() ) {
+                            break LOOP;
+                        }
+                        // fall through
+                    default:
+                        cursor++;
+                        node = 9;
+                        break;
+                }
+                node = node * 2;
+                if( head == 0 ) {
+                    head = tail = node;
+                } else {
+                    tail = node;
+                }
+                count += 10;
+            }
+            return count * 100 + cursor * 10 + head;
+        }
+
+        @Export
+        static int lookupSwitchWithoutDefault() {
+            int result = 0;
+            for( String str : new String[] { "-12", "+3", "45", "NaN", "x", "-0.5", "007" } ) {
+                result = result * 31 + lookupSwitchWithoutDefault( str );
+            }
+            return result;
+        }
+
+        /**
+         * A lookupswitch without default after an IF and inside a labeled block like in
+         * jdk.internal.math.FloatingDecimal.readJavaFormatString() of Java 11. The extra block for the break must not
+         * change the jump of the default.
+         */
+        private static int lookupSwitchWithoutDefault( String in ) {
+            boolean isNegative = false;
+            boolean signSeen = false;
+            char c;
+            parseNumber: try {
+                in = in.trim();
+                int len = in.length();
+                if( len == 0 ) {
+                    throw new NumberFormatException( "empty String" );
+                }
+                int i = 0;
+                switch( in.charAt( i ) ) {
+                    case '-':
+                        isNegative = true;
+                        // fall through
+                    case '+':
+                        i++;
+                        signSeen = true;
+                }
+                c = in.charAt( i );
+                if( c == 'N' ) {
+                    if( len - i == 3 ) {
+                        return 2;
+                    }
+                    break parseNumber;
+                } else if( c == 'I' ) {
+                    if( len - i == 8 ) {
+                        return isNegative ? 4 : 5;
+                    }
+                    break parseNumber;
+                } else if( c == '0' ) {
+                    if( len > i + 1 ) {
+                        char ch = in.charAt( i + 1 );
+                        if( ch == 'x' || ch == 'X' ) {
+                            return 6;
+                        }
+                    }
+                }
+                int value = 0;
+                int nLeadZero = 0;
+                int decPt = -1;
+                skipLeadingZerosLoop: while( i < len ) {
+                    c = in.charAt( i );
+                    if( c == '0' ) {
+                        nLeadZero++;
+                    } else if( c == '.' ) {
+                        if( decPt >= 0 ) {
+                            throw new NumberFormatException( "multiple points" );
+                        }
+                        decPt = i;
+                    } else {
+                        break skipLeadingZerosLoop;
+                    }
+                    i++;
+                }
+                digitLoop: while( i < len ) {
+                    c = in.charAt( i );
+                    if( c >= '0' && c <= '9' ) {
+                        value = value * 10 + c - '0';
+                    } else if( c == '.' ) {
+                        if( decPt >= 0 ) {
+                            throw new NumberFormatException( "multiple points" );
+                        }
+                        decPt = i;
+                    } else {
+                        break digitLoop;
+                    }
+                    i++;
+                }
+                if( value == 0 && nLeadZero == 0 ) {
+                    break parseNumber;
+                }
+                if( i < len ) {
+                    break parseNumber;
+                }
+                return (isNegative ? 50 - value : value) * 2 + (signSeen ? 1 : 0) + (decPt >= 0 ? 100 : 0);
+            } catch( StringIndexOutOfBoundsException ex ) {
+                // ignore
+            }
+            return 3;
         }
     }
 }

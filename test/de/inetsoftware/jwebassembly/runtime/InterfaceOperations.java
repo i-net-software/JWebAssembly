@@ -50,6 +50,7 @@ public class InterfaceOperations extends AbstractBaseTest {
             addParam( list, script, "getDefaultMultiImpl2" );
             addParam( list, script, "abstractParent" );
             addParam( list, script, "mirandaMethod" );
+            addParam( list, script, "lambdaDefaultMethod" );
         }
         rule.setTestParameters( list );
         return list;
@@ -275,6 +276,50 @@ public class InterfaceOperations extends AbstractBaseTest {
             @Override
             public int size() {
                 return 3;
+            }
+        }
+
+        /**
+         * Default methods of an interface which is only implemented by lambdas like CharPredicate in
+         * java.util.regex.Pattern of Java 11. The itable of a lambda must contain the default methods and the
+         * super interfaces.
+         */
+        @Export
+        static int lambdaDefaultMethod() {
+            Predicate even = ch -> (ch & 1) == 0;
+            Predicate big = ch -> ch > 10;
+            Predicate pred = even.union( big ).negate();
+            int result = 0;
+            for( int i = 0; i < 14; i++ ) {
+                result = result * 2 + (pred.is( i ) ? 1 : 0);
+            }
+            BmpPredicate small = ch -> ch < 5;
+            pred = small.union( big ); // the override in the sub interface
+            for( int i = 0; i < 14; i++ ) {
+                result = result * 2 + (pred.is( i ) ? 1 : 0);
+            }
+            result = result * 2 + (small.is( 3 ) ? 1 : 0); // method of the super interface
+            Predicate predicate = small;
+            result = result * 2 + (predicate.negate().is( 7 ) ? 1 : 0);
+            return result;
+        }
+
+        interface Predicate {
+            boolean is( int ch );
+
+            default Predicate union( Predicate other ) {
+                return ch -> is( ch ) || other.is( ch );
+            }
+
+            default Predicate negate() {
+                return ch -> !is( ch );
+            }
+        }
+
+        interface BmpPredicate extends Predicate {
+            @Override
+            default Predicate union( Predicate other ) {
+                return ch -> ch < 0x10000 && (is( ch ) || other.is( ch ));
             }
         }
     }

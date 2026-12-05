@@ -1089,14 +1089,23 @@ class BranchManager {
                 continue;
             }
             WasmBlockInstruction blockInstr = (WasmBlockInstruction)instr;
-            if( blockInstr.getOperation() != WasmBlockOperator.BR ) {
-                continue;
+            WasmBlockOperator op = blockInstr.getOperation();
+            if( op != WasmBlockOperator.BR && op != WasmBlockOperator.BR_IF ) {
+                continue; // the BR_IF and BR of a lookupswitch
             }
             Integer data = (Integer)blockInstr.getData();
+            // count the blocks between the new block and the instruction
             int blockCount = 0;
-            while( newNode.size() > 0 && newNode.endPos > codePos ) {
-                newNode = newNode.get( 0 );
-                blockCount++;
+            BranchNode node = newNode;
+            NEXT: while( true ) {
+                for( BranchNode child : node ) {
+                    if( child.startPos <= codePos && codePos < child.endPos ) {
+                        node = child;
+                        blockCount++;
+                        continue NEXT;
+                    }
+                }
+                break;
             }
             if( blockCount <= data ) { // old break position was outside of the new block
                 blockInstr.setData( data + 1 );

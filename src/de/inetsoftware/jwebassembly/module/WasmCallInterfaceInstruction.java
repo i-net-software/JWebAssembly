@@ -1,5 +1,5 @@
 /*
-   Copyright 2020 Volker Berlin (i-net software)
+   Copyright 2020 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -77,6 +77,17 @@ class WasmCallInterfaceInstruction extends WasmCallIndirectInstruction {
         StructType type = getThisType();
         int classIndex = type.getClassIndex();
         int interfaceFunctionIdx =  options.functions.getITableIndex( name );
+        if( interfaceFunctionIdx < 0 ) {
+            // the method is declared in a super interface, the itable of the declaring interface must be used
+            FunctionName alias = options.functions.getAlias( name );
+            if( alias != null ) {
+                StructType aliasType = options.types.getIfExists( alias.className );
+                if( aliasType != null ) {
+                    classIndex = aliasType.getClassIndex();
+                    interfaceFunctionIdx = options.functions.getITableIndex( alias );
+                }
+            }
+        }
 
         // duplicate this on the stack
         writer.writeLocal( VariableOperator.get, getVariableIndexOfThis() );

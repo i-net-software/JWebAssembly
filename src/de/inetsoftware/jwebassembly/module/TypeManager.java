@@ -519,6 +519,18 @@ public class TypeManager {
     }
 
     /**
+     * Get the StructType if it exists. No instance is created.
+     * 
+     * @param name
+     *            the type name like java/lang/Object
+     * @return the struct type or null
+     */
+    @Nullable
+    StructType getIfExists( @Nonnull String name ) {
+        return structTypes.get( classFileLoader.getTargetClassName( name ) );
+    }
+
+    /**
      * Get the StructType. If needed an instance is created.
      * 
      * @param name
@@ -996,10 +1008,7 @@ public class TypeManager {
                     listStructFields( "java/lang/Object", functions, types, classFileLoader, allNeededFields );
                     LambdaType lambda = (LambdaType)this;
                     fields.addAll( lambda.getParamFields() );
-                    List<FunctionName> iMethods = new ArrayList<>();
-                    iMethods.add( lambda.getLambdaMethod() );
-                    interfaceMethods.put( lambda.getInterfaceType(), iMethods );
-                    functions.setITableIndex( new FunctionName( lambda.getInterfaceType().name, lambda.getInterfaceMethodName(), lambda.getLambdaMethod().signature ), 2 );
+                    listLambdaInterfaces( lambda, functions, types, classFileLoader );
                     break;
                 default:
                     // add all interfaces to the instanceof set
@@ -1212,6 +1221,85 @@ public class TypeManager {
                             throw new WasmException( "No implementation of used interface method " + iName.signatureName + " for type " + name, -1 );
                         }
                     }
+                }
+            }
+        }
+
+        /**
+         * Create the itables of a lambda type for its interface and the super interfaces. The functional interface
+         * method is implemented by the lambda method. Other used methods are the default methods of the interfaces
+         * (for example CharPredicate.union() in java.util.regex.Pattern of Java 11). The itable index of every
+         * interface method is calculated like in {@link #listInterfaces(FunctionManager, TypeManager, ClassFileLoader)}
+         * that it is equals for lambdas and classes.
+         *
+         * @param lambda
+         *            this lambda type
+         * @param functions
+         *            the used functions for the vtables of the types
+         * @param types
+         *            for types of fields
+         * @param classFileLoader
+         *            for loading the class files
+         * @throws IOException
+         *             if any I/O error occur on loading or writing
+         */
+        private void listLambdaInterfaces( LambdaType lambda, FunctionManager functions, TypeManager types, ClassFileLoader classFileLoader ) throws IOException {
+            FunctionName lambdaMethod = lambda.getLambdaMethod();
+            String samName = lambda.getInterfaceMethodName();
+            String samSignature = lambdaMethod.signature;
+
+            // the interface of the lambda and all super interfaces, the most specific first
+            StructType interfaceType = lambda.getInterfaceType();
+            Set<StructType> interfaceTypes = new LinkedHashSet<>();
+            Set<String> interfaceNames = new LinkedHashSet<>();
+            interfaceTypes.add( interfaceType );
+            interfaceNames.add( interfaceType.name );
+            instanceOFs.add( interfaceType );
+            listInterfaceTypes( classFileLoader.getClassFile( interfaceType.name ), types, classFileLoader, interfaceTypes, interfaceNames );
+
+            for( StructType type : interfaceTypes ) {
+                ClassFile interClassFile = classFileLoader.getClassFile( type.name );
+                List<FunctionName> iMethods = null;
+
+                for( MethodInfo interMethod : interClassFile.getMethods() ) {
+                    FunctionName iName = new FunctionName( interMethod );
+                    if( !functions.isUsed( iName ) ) {
+                        continue;
+                    }
+                    FunctionName methodName = null;
+                    if( samName.equals( iName.methodName ) && samSignature.equals( iName.signature ) ) {
+                        methodName = lambdaMethod;
+                    } else {
+                        // search for an implementation in the interfaces, for example a default method
+                        MethodInfo method = null;
+                        for( String iClassName : interfaceNames ) {
+                            method = classFileLoader.getClassFile( iClassName ).getMethod( iName.methodName, iName.signature );
+                            if( method != null && !method.isAbstract() ) {
+                                break;
+                            }
+                            method = null;
+                        }
+                        if( method == null ) {
+                            // methods of java.lang.Object like equals() can also be declared in an interface
+                            method = classFileLoader.getClassFile( "java/lang/Object" ).getMethod( iName.methodName, iName.signature );
+                        }
+                        if( method != null ) {
+                            methodName = new FunctionName( method );
+                            functions.markAsNeeded( methodName, !method.isStatic() );
+                        }
+                    }
+                    if( methodName == null ) {
+                        if( !samName.equals( iName.methodName ) ) {
+                            throw new WasmException( "No implementation of used interface method " + iName.signatureName + " for lambda " + name, -1 );
+                        }
+                        // a redeclaration of the functional method with a generic signature, a bridge method
+                        methodName = lambdaMethod;
+                    }
+                    if( iMethods == null ) {
+                        interfaceMethods.put( type, iMethods = new ArrayList<>() );
+                    }
+                    iMethods.add( methodName );
+                    functions.setITableIndex( iName, iMethods.size() + 1 ); // on the first two place the classIndex and the next position is saved
                 }
             }
         }
