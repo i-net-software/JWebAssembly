@@ -57,6 +57,7 @@ public class Exceptions extends AbstractBaseTest {
             addParam( list, script, "multiCatch2" );
             addParam( list, script, "multiCatch3" );
             addParam( list, script, "multiCatch4" );
+            addParam( list, script, "multiCatchUseException" );
             addParam( list, script, "serialCatch" );
             addParam( list, script, "tryReturn" );
             addParam( list, script, "whileTrueTryFinally" );
@@ -227,6 +228,27 @@ public class Exceptions extends AbstractBaseTest {
                 r = 2;
             }
             return r;
+        }
+
+        /**
+         * The exception variable of the second catch block is used and must be cast from Throwable to the type of the
+         * parameter.
+         */
+        @Export
+        static int multiCatchUseException() {
+            int r;
+            try {
+                r = 5 / 0;
+            } catch( NullPointerException ex ) {
+                r = 1;
+            } catch( ArithmeticException ex ) {
+                r = exceptionValue( ex );
+            }
+            return r;
+        }
+
+        private static int exceptionValue( RuntimeException ex ) {
+            return ex == null ? 0 : 3;
         }
 
         @Export

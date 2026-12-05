@@ -85,6 +85,9 @@ class LocaleVariableManager {
     /** the variable of the load/store instruction at a code position */
     private final HashMap<Integer, Variable> positions   = new HashMap<>();
 
+    /** the type that the consumers require from the value of the load instruction at a code position */
+    private final HashMap<Integer, AnyType>  loadRequired = new HashMap<>();
+
     private final ArrayDeque<StackValue>     stack        = new ArrayDeque<>();
 
     /** slot based: the second slot of a long or double is null */
@@ -135,6 +138,7 @@ class LocaleVariableManager {
         size = 0;
         allVariables.clear();
         positions.clear();
+        loadRequired.clear();
         stack.clear();
         locals.clear();
         incoming.clear();
@@ -970,7 +974,7 @@ class LocaleVariableManager {
      */
     private void load( int slot, @Nullable AnyType expected, int codePos ) {
         Variable var = access( slot, expected, codePos );
-        stack.push( new StackValue( getType( var ), var ) );
+        stack.push( new StackValue( getType( var ), var, codePos ) );
     }
 
     /**
@@ -1062,6 +1066,13 @@ class LocaleVariableManager {
     private void use( @Nonnull StackValue value, @Nullable AnyType required ) {
         if( value.var != null && required != null && required.isRefType() ) {
             find( value.var ).addHint( required );
+            if( value.loadPos >= 0 ) {
+                // if the value is consumed multiple times (dup) then the most specific type is needed
+                AnyType old = loadRequired.get( value.loadPos );
+                if( old == null || required.isSubTypeOf( old ) ) {
+                    loadRequired.put( value.loadPos, required );
+                }
+            }
         }
     }
 
@@ -1098,7 +1109,7 @@ class LocaleVariableManager {
      *            the type of the value
      */
     private void push( @Nonnull AnyType type ) {
-        stack.push( new StackValue( type, null ) );
+        stack.push( new StackValue( type, null, -1 ) );
     }
 
     /**
@@ -1255,7 +1266,7 @@ class LocaleVariableManager {
                 best = candidate;
             }
         }
-        //TODO if best is not a sub type of all hints then a cast is needed on the consumer
+        // if best is not a sub type of all hints then a cast is needed after the load, see getLoadCastType()
         return best != null ? best : types.valueOf( "java/lang/Object" );
     }
 
@@ -1675,8 +1686,41 @@ class LocaleVariableManager {
     }
 
     /**
+     * Get the type to which the value of a load instruction must be cast for its consumers. The type of a variable is
+     * the common super type of all stored values. A consumer can require a more specific type. For example the catch
+     * variable is a Throwable because the try_table delivers ever a Throwable but the catch block pass it as Exception
+     * to a method. The byte code verifier of Java guarantees that the value has the required type at this position.
+     *
+     * @param javaCodePos
+     *            the code position of the load instruction in the Java method
+     * @return the type or null if no cast is needed
+     */
+    @Nullable
+    AnyType getLoadCastType( int javaCodePos ) {
+        AnyType required = loadRequired.get( javaCodePos );
+        Variable var = find( positions.get( javaCodePos ) );
+        if( required == null || var == null || !(required instanceof StructType) ) {
+            return null;
+        }
+        switch( ((StructType)required).getKind() ) {
+            case normal:
+            case array:
+            case array_native:
+                break;
+            default:
+                // interfaces and JavaScript values have no own WebAssembly type
+                return null;
+        }
+        AnyType varType = getType( var );
+        if( varType == required || !varType.isRefType() || varType == ValueType.eqref || varType.isSubTypeOf( required ) ) {
+            return null;
+        }
+        return required;
+    }
+
+    /**
      * Get the ValueType of the variable.
-     * 
+     *
      * @param idx
      *            the index of the local variable in WASM
      * @return the ValueType
@@ -1710,6 +1754,9 @@ class LocaleVariableManager {
 
         private final @Nullable Variable var;
 
+        /** the code position of the load instruction or -1 */
+        private final int                loadPos;
+
         /**
          * Create a new instance.
          *
@@ -1717,10 +1764,13 @@ class LocaleVariableManager {
          *            the type of the value
          * @param var
          *            the source variable or null
+         * @param loadPos
+         *            the code position of the load instruction or -1 if the value does not come from a variable
          */
-        StackValue( @Nonnull AnyType type, @Nullable Variable var ) {
+        StackValue( @Nonnull AnyType type, @Nullable Variable var, int loadPos ) {
             this.type = type;
             this.var = var;
+            this.loadPos = loadPos;
         }
     }
 

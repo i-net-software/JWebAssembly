@@ -354,6 +354,13 @@ public abstract class WasmCodeBuilder {
     protected void addLoadStoreInstruction( @Nonnull AnyType valueType, boolean load, @Nonnegative int javaIdx, int javaCodePos, int lineNumber ) {
         localVariables.use( valueType, load, javaIdx, javaCodePos );
         instructions.add( new WasmLoadStoreInstruction( load ? VariableOperator.get : VariableOperator.set, javaIdx, localVariables, javaCodePos, lineNumber ) );
+        if( load && options.useGC() ) {
+            AnyType castType = localVariables.getLoadCastType( javaCodePos );
+            if( castType != null ) {
+                // the variable has a more general type than its consumer requires
+                addCastToType( castType, javaCodePos, lineNumber );
+            }
+        }
     }
 
     /**

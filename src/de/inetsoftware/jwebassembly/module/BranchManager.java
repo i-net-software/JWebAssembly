@@ -1329,7 +1329,20 @@ class BranchManager {
 
             int instrPos = findIdxOfCodePos( handler ) + 1;
             assert (instructions.get( instrPos ) instanceof WasmLoadStoreInstruction) && ((WasmLoadStoreInstruction)instructions.get( instrPos )).getOperator() == VariableOperator.set : "Catch block does not start with astore instruction " + instructions.get( instrPos );
-            instructions.remove( instrPos ); // every catch block store the exception from the stack but in WASM we can do this only once for all exceptions
+            assert instructions.get( instrPos - 1 ) instanceof JumpInstruction : "Catch block does not start with a placeholder " + instructions.get( instrPos - 1 );
+            // Every catch block store the exception from the stack but in WASM there is only one exception value on the
+            // stack for all catch blocks. It was stored in the variable of the first catch block. The variable of this
+            // catch block can be a different WASM variable. That we replace the placeholder of the exception value with
+            // a load from the variable of the first catch block.
+            int firstInstrPos = findIdxOfCodePos( catchPos ) + 1;
+            WasmLoadStoreInstruction firstStore = (WasmLoadStoreInstruction)instructions.get( firstInstrPos );
+            WasmInstruction placeholder = instructions.get( instrPos - 1 );
+            instructions.set( instrPos - 1, new WasmLoadStoreInstruction( VariableOperator.get, firstStore.getSlot(), localVariables, placeholder.getCodePosition(), placeholder.getLineNumber() ) {
+                @Override
+                int getIndex() {
+                    return firstStore.getIndex();
+                }
+            } );
 
             tryCurrent = tryCat;
         }
