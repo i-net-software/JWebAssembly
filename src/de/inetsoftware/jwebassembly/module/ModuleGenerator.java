@@ -244,6 +244,12 @@ public class ModuleGenerator {
                 functions.markAsNeededAndReplaceIfExists( clone );
                 next = clone;
             }
+            if( !(next instanceof SyntheticFunctionName) && NewObjectArrayFunctionName.SIGNATURE_NAME.equals( next.signatureName ) ) {
+                // Array.newInstance() with an object component, the compiler creates the code for all array types
+                NewObjectArrayFunctionName newArray = new NewObjectArrayFunctionName( types );
+                functions.markAsNeededAndReplaceIfExists( newArray );
+                next = newArray;
+            }
             if( next instanceof SyntheticFunctionName ) {
                 SyntheticFunctionName synth = (SyntheticFunctionName)next;
                 if( synth.hasWasmCode() ) {

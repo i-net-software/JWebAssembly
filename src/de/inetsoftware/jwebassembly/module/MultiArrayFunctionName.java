@@ -1,5 +1,5 @@
 /*
-   Copyright 2020 Volker Berlin (i-net software)
+   Copyright 2020 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -137,7 +137,8 @@ public class MultiArrayFunctionName extends WatCodeSyntheticFunctionName {
             if( dim > 2 ) {
                 watParser.addMultiNewArrayInstruction( dim - 1, (ArrayType)arrayType, javaCodePos++, -1 );
             } else {
-                watParser.addArrayInstruction( ArrayOperator.NEW, arrayType, javaCodePos++, -1 );
+                // NEW expects the component type of the sub array
+                watParser.addArrayInstruction( ArrayOperator.NEW, ((ArrayType)arrayType).getArrayType(), javaCodePos++, -1 );
             }
 
             // set the sub array into the main array

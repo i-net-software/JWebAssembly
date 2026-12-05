@@ -1,5 +1,5 @@
 /*
-   Copyright 2020 - 2021 Volker Berlin (i-net software)
+   Copyright 2020 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,8 +99,7 @@ public class ReplacementForArray {
      */
     @Replace( "java/lang/reflect/Array.newInstance(Ljava/lang/Class;I)Ljava/lang/Object;" )
     private static Object array_newInstance( ReplacementForClass<?> componentClass, int length ) {
-        int vtable = componentClass.vtable;
-        int componentType = getIntFromMemory( vtable + TYPE_DESCRIPTION_INSTANCEOF_OFFSET );
+        int componentType = componentClass.classIdx;
         switch( componentType ) {
             case BOOLEAN:
                 return new boolean[length];
@@ -119,8 +118,22 @@ public class ReplacementForArray {
             case SHORT:
                 return new short[length];
             default:
-                //TODO it should return the right component array
-                return new Object[length];
+                // the array must have the exact type, else a later cast like in Arrays.copyOf() fails
+                Object array = newObjectArray( componentType, length );
+                return array != null ? array : new Object[length];
         }
     }
+
+    /**
+     * Placeholder for a synthetic function. Create an array with the component class. The compiler creates the code
+     * after the scan phase if all array types are known.
+     *
+     * @param componentClassIdx
+     *            the class index of the component
+     * @param length
+     *            the length of the array
+     * @return the new array or null if there is no array type in the module for this component
+     * @see de.inetsoftware.jwebassembly.module.NewObjectArrayFunctionName
+     */
+    private static native Object newObjectArray( int componentClassIdx, int length );
 }
