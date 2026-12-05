@@ -1,5 +1,5 @@
 /*
- * Copyright 2018 - 2022 Volker Berlin (i-net software)
+ * Copyright 2018 - 2026 Volker Berlin (i-net software)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -106,6 +106,7 @@ public class ControlFlowOperators extends AbstractBaseTest {
             addParam( list, script, "stringSwitchContinue1" );
             addParam( list, script, "stringSwitchContinue2" );
             addParam( list, script, "stringSwitchContinueDefault" );
+            addParam( list, script, "switchBreakInNestedIf" );
         }
         rule.setTestParameters( list );
         return list;
@@ -955,6 +956,59 @@ public class ControlFlowOperators extends AbstractBaseTest {
                 default:
                     return 8;
             }
+        }
+
+        @Export
+        static int switchBreakInNestedIf() {
+            int result = 0;
+            // every case and the default after the case with the nested IF must be reached
+            for( int ch = 47; ch <= 54; ch++ ) {
+                result = result * 3 + switchBreakInNestedIf( ch, false, true, 0, 0, 0 ) % 3;
+            }
+            result = result * 10 + switchBreakInNestedIf( 49, true, true, 0, 0, 0 ); // break
+            result = result * 10 + switchBreakInNestedIf( 49, false, true, 1, 2, 3 ); // return 20
+            result = result * 10 + switchBreakInNestedIf( 49, false, true, 1, 2, 0 ); // break from nested IF
+            result = result * 10 + switchBreakInNestedIf( 49, false, true, 1, 0, 0 ); // 30 + p1 + 1
+            result = result * 10 + switchBreakInNestedIf( 49, false, false, 1, 0, 0 ); // -1
+            return result;
+        }
+
+        /**
+         * A tableswitch with a break from inside of nested IFs like in java.util.regex.Pattern.escape() of Java 11. The
+         * nested IFs must not move the blocks of the following cases.
+         */
+        private static int switchBreakInNestedIf( int ch, boolean inclass, boolean create, int p1, int p2, int p3 ) {
+            switch( ch ) {
+                case '0':
+                    return 10;
+                case '1':
+                    if( inclass ) {
+                        break;
+                    }
+                    if( create ) {
+                        if( p1 == 1 ) {
+                            if( p2 == 2 ) {
+                                if( p3 == 3 ) {
+                                    return 20;
+                                }
+                                break;
+                            }
+                            p1++;
+                        }
+                        return 30 + p1;
+                    }
+                    return -1;
+                case '2':
+                    return 40;
+                case '3':
+                case '4':
+                    return 50;
+                case '5':
+                    return 61;
+                default:
+                    return ch;
+            }
+            return -2;
         }
     }
 }

@@ -977,9 +977,8 @@ class BranchManager {
             switchCase.position = switchBlock.positions[i];
         }
 
-        // calculate the block number for ever switch case depending its position order
+        // create a block for every switch case position, ordered by the position
         Arrays.sort( cases, ( a, b ) -> Integer.compare( a.position, b.position ) );
-        int blockCount = -1;
         int lastPosition = -1;
         BranchNode brTableNode = null;
         BranchNode blockNode = null;
@@ -991,14 +990,12 @@ class BranchManager {
                     blockNode = brTableNode = new BranchNode( currentPosition, currentPosition, WasmBlockOperator.BR_TABLE, null );
                 }
                 lastPosition = currentPosition;
-                blockCount++;
                 BranchNode node = new BranchNode( startPosition, currentPosition, WasmBlockOperator.BLOCK, WasmBlockOperator.END, switchType );
                 if( blockNode != null ) {
                     node.add( blockNode );
                 }
                 blockNode = node;
             }
-            switchCase.block = blockCount;
             switchCase.node = blockNode;
         }
 
@@ -1055,11 +1052,18 @@ class BranchManager {
         } while( blockNode != parent );
 
         if( brTableNode != null ) {
-            // sort back in the natural order and create a br_table 
+            // sort back in the natural order and create a br_table
             Arrays.sort( cases, ( a, b ) -> Long.compare( a.key, b.key ) );
             int[] data = new int[cases.length];
             for( int i = 0; i < data.length; i++ ) {
-                data[i] = cases[i].block;
+                // count the real depth, there can be extra blocks between the case blocks, for example from a break inside a case
+                int deep = 0;
+                BranchNode node = brTableNode.parent;
+                while( node != cases[i].node ) {
+                    node = node.parent;
+                    deep++;
+                }
+                data[i] = deep;
             }
             brTableNode.data = data;
         }
@@ -1128,6 +1132,16 @@ class BranchManager {
                 if( data >= deep ) {
                     node.data = data + 1;
                 }
+            } else if( node.startOp == WasmBlockOperator.BR_TABLE ) {
+                // the data is null if the switch is not finish, then calculateSwitch() calculate it from the final tree
+                int[] data = (int[])node.data;
+                if( data != null ) {
+                    for( int i = 0; i < data.length; i++ ) {
+                        if( data[i] >= deep ) {
+                            data[i]++;
+                        }
+                    }
+                }
             } else {
                 patchBrDeepInTree( node, deep + 1 );
             }
@@ -1140,7 +1154,6 @@ class BranchManager {
     private static class SwitchCase {
         long key;
         int position;
-        int block;
         BranchNode node;
     }
 
