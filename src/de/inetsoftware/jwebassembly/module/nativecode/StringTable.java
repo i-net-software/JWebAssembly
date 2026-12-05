@@ -1,5 +1,5 @@
 /*
-   Copyright 2020 Volker Berlin (i-net software)
+   Copyright 2020 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,12 +51,29 @@ class StringTable {
             shift += 7;
         } while( b >= 0x80 );
 
-        // copy the bytes from the data section
-        byte[] bytes = new byte[length];
-        for( int i = 0; i < length; i++ ) {
-            bytes[i] = getUnsignedByteFromMemory( i + offset );
+        // decode the UTF-8 bytes from the data section. We can not use new String(byte[]) because in Java 9 and higher
+        // this use StringCoding and Charset.defaultCharset() which needs self string constants -> endless recursion.
+        char[] chars = new char[length];
+        int count = 0;
+        int end = offset + length;
+        while( offset < end ) {
+            int ch = getUnsignedByteFromMemory( offset++ ) & 0xFF;
+            if( ch <= 0x7F ) {
+                // ASCII
+            } else if( ch <= 0xDF ) {
+                ch = ((ch & 0x1F) << 6) | (getUnsignedByteFromMemory( offset++ ) & 0x3F);
+            } else if( ch <= 0xEF ) {
+                ch = ((ch & 0x0F) << 12) | ((getUnsignedByteFromMemory( offset++ ) & 0x3F) << 6) | (getUnsignedByteFromMemory( offset++ ) & 0x3F);
+            } else {
+                ch = ((ch & 0x07) << 18) | ((getUnsignedByteFromMemory( offset++ ) & 0x3F) << 12) | ((getUnsignedByteFromMemory( offset++ ) & 0x3F) << 6) | (getUnsignedByteFromMemory( offset++ ) & 0x3F);
+                chars[count++] = (char)(0xD7C0 + ((ch >> 10) & 0x3ff)); // high surrogate
+                ch = 0xDC00 + (ch & 0x3ff); // low surrogate
+            }
+            chars[count++] = (char)ch;
         }
-        str = new String( bytes );
+        // In Java 9 and higher the constructors use the constant "" for an empty string -> endless recursion.
+        // The constructor with a StringBuilder copy only the value of the builder in Java 8 and in Java 11.
+        str = count == 0 ? new String( new StringBuilder() ) : new String( chars, 0, count );
         // save the string for future use
         setStringIntoTable( strIdx, str );
         return str;

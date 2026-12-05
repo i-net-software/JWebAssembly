@@ -1529,7 +1529,10 @@ class BranchManager {
             if( startOp != null ) {
                 switch( parent.startOp ) {
                     case BLOCK:
-                        data = parent.data;
+                        // only the input parameters, not the result of the parent, for example of the try block
+                        if( parent.data instanceof BlockType && ((BlockType)parent.data).getResults().isEmpty() ) {
+                            data = parent.data;
+                        }
                         break;
                     default:
                 }

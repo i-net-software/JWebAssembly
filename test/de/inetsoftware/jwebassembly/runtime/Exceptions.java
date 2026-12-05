@@ -65,6 +65,9 @@ public class Exceptions extends AbstractBaseTest {
             addParam( list, script, "catchWithContinue" );
             addParam( list, script, "doWhileInTry" );
             addParam( list, script, "doWhileIsTry" );
+            addParam( list, script, "breakFromTry" );
+            addParam( list, script, "breakFromTryWithException" );
+            addParam( list, script, "parseNumericZone" );
         }
         rule.setTestParameters( list );
         rule.setProperty( JWebAssembly.WASM_USE_EH, "true" );
@@ -406,6 +409,122 @@ public class Exceptions extends AbstractBaseTest {
                 pos = -1;
             }
             return pos;
+        }
+
+        /**
+         * A break of a labeled try block splits the range in the exception table, like
+         * SimpleDateFormat.subParseNumericZone()
+         */
+        @Export
+        static int breakFromTry() {
+            return breakFromTryImpl( new int[] { 1, 2, 3 } );
+        }
+
+        @Export
+        static int breakFromTryWithException() {
+            return breakFromTryImpl( new int[] { 1 } );
+        }
+
+        private static int breakFromTryImpl( int[] data ) {
+            int index = 0;
+            parse: try {
+                if( get( data, index++ ) != 1 ) {
+                    break parse;
+                }
+                int value = get( data, index++ );
+                if( value != 2 ) {
+                    break parse;
+                }
+                if( get( data, index++ ) != 4 ) {
+                    break parse;
+                }
+                return 100;
+            } catch( IndexOutOfBoundsException ex ) {
+                index += 10;
+            }
+            return index;
+        }
+
+        /**
+         * Many breaks of a labeled try block with nested conditions, like SimpleDateFormat.subParseNumericZone() of Java
+         * 11
+         */
+        @Export
+        static int parseNumericZone() {
+            int[] hhmm = { '1', '2', '3', '4' };
+            int[] hh_mm = { '0', '9', ':', '1', '5' };
+            int[] hh = { '0', '7' };
+            int[] h = { '5' };
+            int[] wrong = { '2', '5', '0', '0' };
+            int result = parseNumericZoneImpl( hhmm, 0, 2, false );
+            result = result * 10 + parseNumericZoneImpl( hh_mm, 0, 0, true );
+            result = result * 10 + parseNumericZoneImpl( hh, 0, 1, false );
+            result = result * 10 + parseNumericZoneImpl( h, 0, 0, true ) + 5;
+            result = result * 10 + parseNumericZoneImpl( wrong, 0, 2, false ) + 5;
+            result = result * 10 + parseNumericZoneImpl( hhmm, 1, 2, false ) + 5;
+            return result;
+        }
+
+        private static int parseNumericZoneImpl( int[] text, int start, int count, boolean colon ) {
+            int index = start;
+            parse: try {
+                int c = get( text, index++ );
+                int hours;
+                if( !isDigit( c ) ) {
+                    break parse;
+                }
+                hours = c - '0';
+                c = get( text, index++ );
+                if( isDigit( c ) ) {
+                    hours = hours * 10 + (c - '0');
+                } else {
+                    if( count > 0 || !colon ) {
+                        break parse;
+                    }
+                    --index;
+                }
+                if( hours > 23 ) {
+                    break parse;
+                }
+                int minutes = 0;
+                if( count != 1 ) {
+                    c = get( text, index++ );
+                    if( colon ) {
+                        if( c != ':' ) {
+                            break parse;
+                        }
+                        c = get( text, index++ );
+                    }
+                    if( !isDigit( c ) ) {
+                        break parse;
+                    }
+                    minutes = c - '0';
+                    c = get( text, index++ );
+                    if( !isDigit( c ) ) {
+                        break parse;
+                    }
+                    minutes = minutes * 10 + (c - '0');
+                    if( minutes > 59 ) {
+                        break parse;
+                    }
+                }
+                minutes += hours * 60;
+                return index + (minutes > 0 ? 0 : 1);
+            } catch( IndexOutOfBoundsException e ) {
+            }
+            return 1 - index;
+        }
+
+        private static boolean isDigit( int c ) {
+            return c >= '0' && c <= '9';
+        }
+
+        /** array access with a Java exception, WebAssembly does not throw an ArrayIndexOutOfBoundsException */
+        private static int get( int[] data, int idx ) {
+            if( idx >= data.length ) {
+                throw new IndexOutOfBoundsException();
+            }
+            return data[idx];
         }
 
 //        @Export

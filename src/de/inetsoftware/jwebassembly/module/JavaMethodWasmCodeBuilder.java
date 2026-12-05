@@ -976,6 +976,24 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                         int count = 0;
                         for( int s = i + 1; s < size; s++ ) {
                             WasmInstruction nextInstr = instructions.get( s );
+                            if( nextInstr.getType() == Type.Jump ) {
+                                // placeholder of a Java jump, the condition is consumed by the block structure
+                                continue;
+                            }
+                            boolean nestedBlock = false;
+                            if( nextInstr.getType() == Type.Block ) {
+                                switch( ((WasmBlockInstruction)nextInstr).getOperation() ) {
+                                    case BLOCK:
+                                    case LOOP:
+                                    case IF:
+                                    case TRY_TABLE:
+                                        // A nested block, for example a conditional operator, consumes its parameters and
+                                        // pushes its result. The content of the block must not be counted twice.
+                                        nestedBlock = true;
+                                        break;
+                                    default:
+                                }
+                            }
                             count -= nextInstr.getPopCount();
                             if( count < 0 ) {
                                 AnyType[] popValueTypes = nextInstr.getPopValueTypes();
@@ -987,6 +1005,10 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                             }
                             if( nextInstr.getPushValueType() != null ) {
                                 count++;
+                            }
+                            if( nestedBlock ) {
+                                s = de.inetsoftware.jwebassembly.module.StackInspector.findEndInstruction( instructions, s );
+                                continue;
                             }
                             if( nextInstr.getType() == Type.Block ) {
                                 WasmBlockInstruction blockInstr = (WasmBlockInstruction)nextInstr;

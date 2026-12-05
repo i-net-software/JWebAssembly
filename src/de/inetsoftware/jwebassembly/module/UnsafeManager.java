@@ -159,7 +159,8 @@ class UnsafeManager {
                                     break;
                                 case LOOKUP:
                                     // MethodHandles.<clinit> would pull in the complete java.lang.invoke implementation
-                                    instructions.set( i, new WasmStructInstruction( StructOperator.NULL, "java/lang/Object", null, callInst.getCodePosition(), callInst.getLineNumber(), callInst.getTypeManager() ) );
+                                    // the null must have the type of the Lookup for a local variable with GC
+                                    instructions.set( i, new WasmStructInstruction( StructOperator.NULL, "java/lang/invoke/MethodHandles$Lookup", null, callInst.getCodePosition(), callInst.getLineNumber(), callInst.getTypeManager() ) );
                                     break;
                             }
                     }
