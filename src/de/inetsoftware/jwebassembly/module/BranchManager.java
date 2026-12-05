@@ -312,7 +312,9 @@ class BranchManager {
                                         }
                                         break;
                                     case TRY:
-                                        if( start <= prevBlock.startPosition && ((TryCatchParsedBlock)prevBlock).catchEndPosition > endPosition ) {
+                                        // Only for a try block inside the loop. If the jump back to the start of the loop is inside the try
+                                        // block then the loop is inside the try block, for example a do/while loop as first statement in the try block.
+                                        if( start <= prevBlock.startPosition && prevBlock.endPosition <= parsedBlock.startPosition && ((TryCatchParsedBlock)prevBlock).catchEndPosition > endPosition ) {
                                             nextPosition = ((TryCatchParsedBlock)prevBlock).catchEndPosition;
                                             endPosition = nextPosition;
                                         }

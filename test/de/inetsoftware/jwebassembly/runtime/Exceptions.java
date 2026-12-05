@@ -63,6 +63,8 @@ public class Exceptions extends AbstractBaseTest {
             addParam( list, script, "whileTrueTryFinally" );
             addParam( list, script, "ifMultipleInFinally" );
             addParam( list, script, "catchWithContinue" );
+            addParam( list, script, "doWhileInTry" );
+            addParam( list, script, "doWhileIsTry" );
         }
         rule.setTestParameters( list );
         rule.setProperty( JWebAssembly.WASM_USE_EH, "true" );
@@ -364,6 +366,46 @@ public class Exceptions extends AbstractBaseTest {
                 val = 13;
             }
             return val;
+        }
+
+        /**
+         * The loop starts on the same code position like the try block, like ObjectInputStream$BlockDataInputStream.refill()
+         */
+        @Export
+        static int doWhileInTry() {
+            int pos = 0;
+            int end = 0;
+            try {
+                do {
+                    pos++;
+                    if( pos > 100 ) {
+                        throw new IllegalStateException();
+                    }
+                } while( pos != 7 );
+                end = pos;
+            } catch( RuntimeException ex ) {
+                end = -1;
+            }
+            return end;
+        }
+
+        /**
+         * The loop is the complete try block, the try block and the loop start and end on the same code position.
+         */
+        @Export
+        static int doWhileIsTry() {
+            int pos = 0;
+            try {
+                do {
+                    pos++;
+                    if( pos > 100 ) {
+                        throw new IllegalStateException();
+                    }
+                } while( pos != 7 );
+            } catch( RuntimeException ex ) {
+                pos = -1;
+            }
+            return pos;
         }
 
 //        @Export
