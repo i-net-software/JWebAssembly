@@ -1,5 +1,5 @@
 /*
- * Copyright 2018 - 2023 Volker Berlin (i-net software)
+ * Copyright 2018 - 2026 Volker Berlin (i-net software)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -183,14 +183,9 @@ class FunctionManager {
     FunctionName markAsNeeded( @Nonnull FunctionName name, boolean needThisParameter ) {
         FunctionState state = getOrCreate( name );
         if( state.state == State.None ) {
-            switch( name.className ) {
-                case UnsafeManager.UNSAFE_8:
-                case UnsafeManager.UNSAFE_11:
-                case UnsafeManager.FIELDUPDATER:
-                case UnsafeManager.VARHANDLE:
-                case UnsafeManager.METHOD_HANDLES:
-                    // Unsafe method call will be replaces by the UnsafeManager
-                    return name;
+            if( UnsafeManager.isReplacedMethod( name ) ) {
+                // Unsafe method call will be replaces by the UnsafeManager
+                return name;
             }
             if( isFinish ) {
                 throw new WasmException( "Prepare was already finish: " + name.signatureName, -1 );

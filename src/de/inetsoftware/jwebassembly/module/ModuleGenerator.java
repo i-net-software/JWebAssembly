@@ -262,7 +262,8 @@ public class ModuleGenerator {
                 //temporary Hack because the generated Enum.valueOf(String) use Reflection which currently is not supported
                 if( classFile.isEnum() && "valueOf".equals( next.methodName ) && next.signature.startsWith( "(Ljava/lang/String;)" ) ) {
                     String replaceForEnums = ReplacementForEnums.class.getName().replace( ".", "/" );
-                    ClassFile file = classFileLoader.get( replaceForEnums );
+                    // every enum needs its own instance because partial() patches the references to the template class
+                    ClassFile file = classFileLoader.getNewInstance( replaceForEnums );
                     classFileLoader.partial( next.className, file );
                     MethodInfo method2 = classFile.getMethod( "valueOf_", next.signature );
                     functions.addReplacement( next, method2 );

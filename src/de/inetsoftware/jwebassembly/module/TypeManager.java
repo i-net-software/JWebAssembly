@@ -291,6 +291,16 @@ public class TypeManager {
      *             if any I/O error occur on loading or writing
      */
     void scanTypeHierarchy() throws IOException {
+        // A field of a super class can be used via a reference to a sub class. It must be also part of the struct of
+        // the super class, else the struct of the sub class is not a valid sub type of the super class struct.
+        for( StructType type : structTypes.values() ) {
+            if( type.neededFields.isEmpty() ) {
+                continue;
+            }
+            for( StructType parent = type.getParent(); parent != null; parent = parent.getParent() ) {
+                parent.neededFields.addAll( type.neededFields );
+            }
+        }
         for( StructType type : new ArrayList<>( structTypes.values() ) ) {
             type.scanTypeHierarchy( options.functions, this, classFileLoader );
         }
@@ -1096,6 +1106,10 @@ public class TypeManager {
             for( ; idx < vtable.size(); idx++ ) {
                 FunctionName func = vtable.get( idx );
                 if( func.methodName.equals( funcName.methodName ) && func.signature.equals( funcName.signature ) ) {
+                    if( UnsafeManager.isReplacedMethod( funcName ) ) {
+                        // methods of classes like MethodHandles$Lookup are never compiled, there are no instances at runtime
+                        break;
+                    }
                     if( !isDefault || functions.getITableIndex( func ) >= 0 ) {
                         vtable.set( idx, funcName ); // use the override method
                         functions.markAsNeeded( funcName, true ); // mark all overridden methods also as needed if the super method is used

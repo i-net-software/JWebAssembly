@@ -32,6 +32,7 @@ import de.inetsoftware.jwebassembly.module.StackInspector.StackValue;
 import de.inetsoftware.jwebassembly.module.WasmInstruction.Type;
 import de.inetsoftware.jwebassembly.wasm.AnyType;
 import de.inetsoftware.jwebassembly.wasm.NamedStorageType;
+import de.inetsoftware.jwebassembly.wasm.StructOperator;
 import de.inetsoftware.jwebassembly.wasm.ValueType;
 import de.inetsoftware.jwebassembly.wasm.ValueTypeParser;
 import de.inetsoftware.jwebassembly.wasm.VariableOperator;
@@ -89,6 +90,12 @@ class UnsafeManager {
 
     static final String                              METHOD_HANDLES = "java/lang/invoke/MethodHandles$Lookup";
 
+    /** The factory for VarHandles of array elements. */
+    static final String                              ARRAY_ELEMENT_VARHANDLE = "java/lang/invoke/MethodHandles.arrayElementVarHandle(Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;";
+
+    /** The factory of Lookup. The Lookup is only used for findVarHandle() which is replaced. */
+    static final String                              LOOKUP = "java/lang/invoke/MethodHandles.lookup()Ljava/lang/invoke/MethodHandles$Lookup;";
+
     @Nonnull
     private final FunctionManager                    functions;
 
@@ -145,10 +152,45 @@ class UnsafeManager {
                         case METHOD_HANDLES:
                             patchVarHandle( instructions, i, callInst );
                             break;
+                        default:
+                            switch( callInst.getFunctionName().signatureName ) {
+                                case ARRAY_ELEMENT_VARHANDLE:
+                                    patch_arrayElementVarHandle( instructions, i, callInst );
+                                    break;
+                                case LOOKUP:
+                                    // MethodHandles.<clinit> would pull in the complete java.lang.invoke implementation
+                                    instructions.set( i, new WasmStructInstruction( StructOperator.NULL, "java/lang/Object", null, callInst.getCodePosition(), callInst.getLineNumber(), callInst.getTypeManager() ) );
+                                    break;
+                            }
                     }
                     break;
                 default:
             }
+        }
+    }
+
+    /**
+     * If the call of the function is replaced by this manager. Such a function is never compiled.
+     *
+     * @param name
+     *            the function name
+     * @return true, if the call is replaced
+     */
+    static boolean isReplacedMethod( @Nonnull FunctionName name ) {
+        switch( name.className ) {
+            case UNSAFE_8:
+            case UNSAFE_11:
+            case FIELDUPDATER:
+            case VARHANDLE:
+            case METHOD_HANDLES:
+                return true;
+        }
+        switch( name.signatureName ) {
+            case ARRAY_ELEMENT_VARHANDLE:
+            case LOOKUP:
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -195,6 +237,7 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.getInt(Ljava/lang/Object;J)I":
             case "jdk/internal/misc/Unsafe.getLong(Ljava/lang/Object;J)J":
             case "jdk/internal/misc/Unsafe.getObject(Ljava/lang/Object;J)Ljava/lang/Object;":
+            case "jdk/internal/misc/Unsafe.getObjectAcquire(Ljava/lang/Object;J)Ljava/lang/Object;":
                 patchFieldFunction( instructions, idx, callInst, name, 1 );
                 break;
             case "sun/misc/Unsafe.getAndAddInt(Ljava/lang/Object;JI)I":
@@ -219,7 +262,6 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.putLongVolatile(Ljava/lang/Object;JJ)V":
             case "jdk/internal/misc/Unsafe.putLong(Ljava/lang/Object;JJ)V":
             case "jdk/internal/misc/Unsafe.putObject(Ljava/lang/Object;JLjava/lang/Object;)V":
-            case "jdk/internal/misc/Unsafe.getObjectAcquire(Ljava/lang/Object;J)Ljava/lang/Object;":
             case "jdk/internal/misc/Unsafe.putObjectRelease(Ljava/lang/Object;JLjava/lang/Object;)V":
                 patchFieldFunction( instructions, idx, callInst, name, 2 );
                 break;
@@ -622,7 +664,7 @@ class UnsafeManager {
                                                             + "   i32.const 1" //
                                                             + "   return" //
                                                             + " end" //
-                                                            + " i32.const 1" //
+                                                            + " i32.const 0" //
                                                             + " return";
                                         } else {
                                             // array access
@@ -641,7 +683,7 @@ class UnsafeManager {
                                                             + "   i32.const 1" //
                                                             + "   return" //
                                                             + " end" //
-                                                            + " i32.const 1" //
+                                                            + " i32.const 0" //
                                                             + " return";
                                         }
 
@@ -676,6 +718,8 @@ class UnsafeManager {
                                     case "putObjectVolatile":
                                     case "putObject":
                                     case "putObjectRelease":
+                                    case "putIntRelease":
+                                    case "putLongRelease":
                                         if( state.fieldName != null ) {
                                             // field access
                                             return "local.get 1" // THIS
@@ -694,6 +738,7 @@ class UnsafeManager {
                                     case "getLong":
                                     case "getObject":
                                     case "getObjectVolatile":
+                                    case "getObjectAcquire":
                                         if( state.fieldName != null ) {
                                             // field access
                                             return "local.get 1" // THIS
@@ -816,38 +861,99 @@ class UnsafeManager {
         }
     }
 
+    /**
+     * Patch a method call to MethodHandles.Lookup or VarHandle.
+     *
+     * @param instructions
+     *            the instruction list
+     * @param idx
+     *            the index in the instructions
+     * @param callInst
+     *            the method call
+     * @throws IOException
+     *             If any I/O error occur
+     */
     private void patchVarHandle( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst ) throws IOException {
         FunctionName name = callInst.getFunctionName();
         switch( name.methodName ) {
             case "findVarHandle":
                 patch_findVarHandle( instructions, idx, callInst );
                 break;
-            case "arrayElementVarHandle": // java/lang/invoke/MethodHandles
-                UnsafeState state = findUnsafeState( instructions, idx );
-                int from = StackInspector.findInstructionThatPushValue( instructions, 2, callInst.getCodePosition() ).idx;
-
-                StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions, 1, callInst.getCodePosition() );
-                state.typeName = getClassConst( instructions, stackValue );
-                break;
-            case "getAndSet":
-            case "set":
-            case "getAcquire":
-            case "getAndAdd":
-            case "getAndBitwiseOr":
             case "get":
-            case "compareAndSet":
-            case "weakCompareAndSet":
+            case "getVolatile":
+            case "getAcquire":
+            case "getOpaque":
+            case "set":
             case "setVolatile":
             case "setRelease":
             case "setOpaque":
-                patchVarHandleFieldFunction( instructions, idx, callInst, name, callInst.getPopCount() );
+            case "compareAndSet":
+            case "weakCompareAndSet":
+            case "weakCompareAndSetPlain":
+            case "weakCompareAndSetAcquire":
+            case "weakCompareAndSetRelease":
+            case "compareAndExchange":
+            case "compareAndExchangeAcquire":
+            case "compareAndExchangeRelease":
+            case "getAndSet":
+            case "getAndSetAcquire":
+            case "getAndSetRelease":
+            case "getAndAdd":
+            case "getAndAddAcquire":
+            case "getAndAddRelease":
+            case "getAndBitwiseOr":
+            case "getAndBitwiseOrAcquire":
+            case "getAndBitwiseOrRelease":
+            case "getAndBitwiseAnd":
+            case "getAndBitwiseAndAcquire":
+            case "getAndBitwiseAndRelease":
+            case "getAndBitwiseXor":
+            case "getAndBitwiseXorAcquire":
+            case "getAndBitwiseXorRelease":
+                if( !VARHANDLE.equals( name.className ) ) {
+                    throw new WasmException( "Unsupported VarHandle method: " + name.signatureName, -1 );
+                }
+                patchVarHandleAccess( instructions, idx, callInst, name );
                 break;
+            case "fullFence":
+            case "acquireFence":
             case "releaseFence":
+            case "loadLoadFence":
+            case "storeStoreFence":
+                // static methods without parameters. WebAssembly is single threaded, there is nothing to order.
                 nop( instructions, idx, idx + 1 );
                 break;
             default:
                 throw new WasmException( "Unsupported VarHandle method: " + name.signatureName, -1 );
         }
+    }
+
+    /**
+     * Patch a method call to MethodHandles.arrayElementVarHandle(Class). The VarHandle is not created. Instead the array
+     * type is saved. The calls on the VarHandle are replaced with array operations.
+     *
+     * <pre>
+     * <code>
+     * static final VarHandle QA = MethodHandles.arrayElementVarHandle( ForkJoinTask[].class );
+     * </code>
+     * </pre>
+     *
+     * @param instructions
+     *            the instruction list
+     * @param idx
+     *            the index in the instructions
+     * @param callInst
+     *            the method call to MethodHandles.arrayElementVarHandle
+     */
+    private void patch_arrayElementVarHandle( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst ) {
+        UnsafeState state = findUnsafeState( instructions, idx );
+
+        // arrayElementVarHandle() is static and has 1 parameter, the class of the array
+        StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions.subList( 0, idx ), 1, callInst.getCodePosition() );
+        state.typeName = getClassConst( instructions, stackValue );
+        state.fieldName = null; // marker for array access
+
+        nop( instructions, stackValue.idx, idx + 2 );
     }
 
     /**
@@ -881,68 +987,49 @@ class UnsafeManager {
     }
 
     /**
-     * Patch an unsafe function that access a field
-     * 
+     * Patch an access method of a VarHandle (get, set, compareAndSet, getAndAdd, ...). The VarHandle must be saved in a
+     * static field which was assigned with MethodHandles.Lookup.findVarHandle() or MethodHandles.arrayElementVarHandle().
+     * The call is replaced with a call to a synthetic function that accesses the field or the array element directly.
+     * The VarHandle itself stays the first parameter of the synthetic function but is not used.
+     *
      * @param instructions
      *            the instruction list
      * @param idx
      *            the index in the instructions
      * @param callInst
-     *            the method call to Unsafe
+     *            the method call to the VarHandle
      * @param name
      *            the calling function
-     * @param fieldNameParam
-     *            the function parameter with the field offset on the stack. This must be a long (Java signature "J") for Unsafe.
      */
-    private void patchVarHandleFieldFunction( List<WasmInstruction> instructions, int idx, final WasmCallInstruction callInst, FunctionName name, int fieldNameParam ) {
-        StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions.subList( 0, idx ), fieldNameParam, callInst.getCodePosition() );
-        FunctionName fieldNameWithOffset = ((WasmGlobalInstruction)stackValue.instr).getFieldName();
+    private void patchVarHandleAccess( List<WasmInstruction> instructions, int idx, final WasmCallInstruction callInst, FunctionName name ) {
+        // the VarHandle is the first parameter (THIS) of the call
+        StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions.subList( 0, idx ), callInst.getPopCount(), callInst.getCodePosition() );
+        if( stackValue.instr.getType() != Type.Global ) {
+            throw new WasmException( "Unsupported VarHandle that is not a static field: " + name.signatureName, callInst.getLineNumber() );
+        }
+        FunctionName varHandleField = ((WasmGlobalInstruction)stackValue.instr).getFieldName();
+
+        // the signature: the VarHandle, the parameters of the call site and the return type
+        AnyType[] paramTypes = callInst.getPopValueTypes();
+        List<AnyType> signatureTypes = new ArrayList<>();
+        signatureTypes.add( paramTypes[0] );
+        for( ValueTypeParser it = new ValueTypeParser( name.signature, types ); it.hasNext(); ) {
+            signatureTypes.add( it.next() );
+        }
+
         WatCodeSyntheticFunctionName func =
-                        new WatCodeSyntheticFunctionName( fieldNameWithOffset.className, '.' + name.methodName, name.signature, "", (AnyType[])null ) {
+                        new WatCodeSyntheticFunctionName( varHandleField.className, '.' + varHandleField.methodName + '.' + name.methodName, name.signature, "", signatureTypes ) {
                             @Override
                             protected String getCode() {
-                                UnsafeState state = unsafes.get( fieldNameWithOffset );
+                                UnsafeState state = unsafes.get( varHandleField );
                                 if( state == null ) {
+                                    if( functions.isFinish() ) {
+                                        throw new WasmException( "VarHandle was not initialized with findVarHandle() or arrayElementVarHandle(): " + varHandleField.signatureName, -1 );
+                                    }
                                     // we are in the scan phase. The static code was not scanned yet.
                                     return "";
                                 }
-                                AnyType[] paramTypes = callInst.getPopValueTypes();
-                                switch( name.methodName ) {
-                                    case "compareAndSet":
-                                    case "weakCompareAndSet":
-                                        AnyType type = paramTypes[3];
-                                        if( type.isRefType() ) {
-                                            type = ValueType.ref;
-                                        }
-                                        return "local.get 1" // THIS
-                                                        + " struct.get " + state.typeName + ' ' + state.fieldName //
-                                                        + " local.get 2 " // expected
-                                                        + " " + type + ".eq" //
-                                                        + " if" //
-                                                        + "   local.get 1" // THIS
-                                                        + "   local.get 3 " // update
-                                                        + "   struct.set " + state.typeName + ' ' + state.fieldName //
-                                                        + "   i32.const 1" //
-                                                        + "   return" //
-                                                        + " end" //
-                                                        + " i32.const 1" //
-                                                        + " return";
-
-                                    case "getAndSet":
-                                        return "local.get 1" // THIS
-                                                        + " struct.get " + state.typeName + ' ' + state.fieldName //
-                                                        + " local.get 1" // THIS
-                                                        + " local.get 2" // newValue
-                                                        + " struct.set " + state.typeName + ' ' + state.fieldName //
-                                                        + " return";
-
-                                    case "set":
-                                        return "local.get 1" // THIS
-                                                        + " local.get 2" // x
-                                                        + " struct.set " + state.typeName + ' ' + state.fieldName;
-                                }
-
-                                throw new RuntimeException( name.signatureName );
+                                return getVarHandleCode( state, name, paramTypes );
                             }
                         };
         functions.markAsNeeded( func, false );
@@ -957,6 +1044,139 @@ class UnsafeManager {
                 break;
             }
         }
+    }
+
+    /**
+     * Create the WAT code for an access method of a VarHandle. The parameters of the function are: the unused VarHandle,
+     * the object (field access) or the array and the index (array access), and then the values of the access method.
+     * WebAssembly is single threaded, that the memory order of the access modes (plain, opaque, acquire/release,
+     * volatile) is not relevant.
+     *
+     * @param state
+     *            the target of the VarHandle
+     * @param name
+     *            the access method of the VarHandle
+     * @param paramTypes
+     *            the types of the parameters of the call including the VarHandle
+     * @return the WAT code
+     */
+    @Nonnull
+    private static String getVarHandleCode( @Nonnull UnsafeState state, @Nonnull FunctionName name, AnyType[] paramTypes ) {
+        boolean isArray = state.fieldName == null;
+        int value = isArray ? 3 : 2; // the index of the first value parameter
+        String target = isArray ? "local.get 1 local.get 2" : "local.get 1";
+        String load = target + (isArray ? " array.get " + state.typeName : " struct.get " + state.typeName + ' ' + state.fieldName);
+        String store = isArray ? " array.set " + state.typeName : " struct.set " + state.typeName + ' ' + state.fieldName;
+
+        String methodName = name.methodName;
+        if( methodName.endsWith( "Acquire" ) || methodName.endsWith( "Release" ) ) {
+            methodName = methodName.substring( 0, methodName.length() - 7 );
+        }
+
+        switch( methodName ) {
+            case "get":
+            case "getVolatile":
+            case "getOpaque":
+                return load + " return";
+
+            case "set":
+            case "setVolatile":
+            case "setOpaque":
+                return target + " local.get " + value + store;
+
+            case "compareAndSet":
+            case "weakCompareAndSet":
+            case "weakCompareAndSetPlain":
+                return compare( load, value, paramTypes[value] ) //
+                                + " if" //
+                                + "   " + target + " local.get " + (value + 1) + store //
+                                + "   i32.const 1" //
+                                + "   return" //
+                                + " end" //
+                                + " i32.const 0" //
+                                + " return";
+
+            case "compareAndExchange":
+                // if equals then the expected value is also the old value
+                return compare( load, value, paramTypes[value] ) //
+                                + " if" //
+                                + "   " + target + " local.get " + (value + 1) + store //
+                                + "   local.get " + value //
+                                + "   return" //
+                                + " end " //
+                                + load //
+                                + " return";
+
+            case "getAndSet":
+                return load //
+                                + ' ' + target + " local.get " + value + store //
+                                + " return";
+
+            case "getAndAdd":
+                return getAndOperation( "add", load, target, store, value, paramTypes );
+            case "getAndBitwiseOr":
+                return getAndOperation( "or", load, target, store, value, paramTypes );
+            case "getAndBitwiseAnd":
+                return getAndOperation( "and", load, target, store, value, paramTypes );
+            case "getAndBitwiseXor":
+                return getAndOperation( "xor", load, target, store, value, paramTypes );
+        }
+        throw new WasmException( "Unsupported VarHandle method: " + name.signatureName, -1 );
+    }
+
+    /**
+     * Create the WAT code for getAndAdd and getAndBitwiseXXX. It returns the old value and save the result of the
+     * operation of the old and the parameter value.
+     *
+     * @param operation
+     *            the numeric operation like "add" or "or"
+     * @param load
+     *            the code to load the value
+     * @param target
+     *            the code to push the target (object or array and index) on the stack
+     * @param store
+     *            the code to save the value
+     * @param value
+     *            the index of the value parameter
+     * @param paramTypes
+     *            the types of the parameters
+     * @return the WAT code
+     */
+    @Nonnull
+    private static String getAndOperation( String operation, String load, String target, String store, int value, AnyType[] paramTypes ) {
+        return load // the old value is the return value
+                        + ' ' + target //
+                        + ' ' + load //
+                        + " local.get " + value //
+                        + ' ' + paramTypes[value] + '.' + operation //
+                        + store //
+                        + " return";
+    }
+
+    /**
+     * Create the WAT code that compares the current value with the value of a parameter. Like VarHandle floating point
+     * values are compared with its bit representation.
+     *
+     * @param load
+     *            the code to load the current value
+     * @param value
+     *            the index of the parameter with the expected value
+     * @param type
+     *            the type of the values
+     * @return the code that push the boolean result on the stack
+     */
+    @Nonnull
+    private static String compare( String load, int value, AnyType type ) {
+        if( type.isRefType() ) {
+            return load + " local.get " + value + " ref.eq";
+        }
+        if( type == ValueType.f32 ) {
+            return load + " i32.reinterpret_f32 local.get " + value + " i32.reinterpret_f32 i32.eq";
+        }
+        if( type == ValueType.f64 ) {
+            return load + " i64.reinterpret_f64 local.get " + value + " i64.reinterpret_f64 i64.eq";
+        }
+        return load + " local.get " + value + ' ' + type + ".eq";
     }
 
     /**

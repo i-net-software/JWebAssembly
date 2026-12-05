@@ -89,6 +89,15 @@ public class WatParser extends WasmCodeBuilder {
                     case "i32.add":
                         addNumericInstruction( NumericOperator.add, ValueType.i32, javaCodePos, lineNumber );
                         break;
+                    case "i32.and":
+                        addNumericInstruction( NumericOperator.and, ValueType.i32, javaCodePos, lineNumber );
+                        break;
+                    case "i32.or":
+                        addNumericInstruction( NumericOperator.or, ValueType.i32, javaCodePos, lineNumber );
+                        break;
+                    case "i32.xor":
+                        addNumericInstruction( NumericOperator.xor, ValueType.i32, javaCodePos, lineNumber );
+                        break;
                     case "i32.eq":
                         addNumericInstruction( NumericOperator.eq, ValueType.i32, javaCodePos, lineNumber );
                         break;
@@ -118,6 +127,15 @@ public class WatParser extends WasmCodeBuilder {
                         break;
                     case "i64.add":
                         addNumericInstruction( NumericOperator.add, ValueType.i64, javaCodePos, lineNumber );
+                        break;
+                    case "i64.and":
+                        addNumericInstruction( NumericOperator.and, ValueType.i64, javaCodePos, lineNumber );
+                        break;
+                    case "i64.or":
+                        addNumericInstruction( NumericOperator.or, ValueType.i64, javaCodePos, lineNumber );
+                        break;
+                    case "i64.xor":
+                        addNumericInstruction( NumericOperator.xor, ValueType.i64, javaCodePos, lineNumber );
                         break;
                     case "i64.eq":
                         addNumericInstruction( NumericOperator.eq, ValueType.i64, javaCodePos, lineNumber );
@@ -176,6 +194,9 @@ public class WatParser extends WasmCodeBuilder {
                     case "f32.sqrt":
                         addNumericInstruction( NumericOperator.sqrt, ValueType.f32, javaCodePos, lineNumber );
                         break;
+                    case "f32.add":
+                        addNumericInstruction( NumericOperator.add, ValueType.f32, javaCodePos, lineNumber );
+                        break;
                     case "f32.sub":
                         addNumericInstruction( NumericOperator.sub, ValueType.f32, javaCodePos, lineNumber );
                         break;
@@ -220,6 +241,9 @@ public class WatParser extends WasmCodeBuilder {
                         break;
                     case "f64.sqrt":
                         addNumericInstruction( NumericOperator.sqrt, ValueType.f64, javaCodePos, lineNumber );
+                        break;
+                    case "f64.add":
+                        addNumericInstruction( NumericOperator.add, ValueType.f64, javaCodePos, lineNumber );
                         break;
                     case "f64.sub":
                         addNumericInstruction( NumericOperator.sub, ValueType.f64, javaCodePos, lineNumber );

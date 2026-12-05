@@ -1,5 +1,5 @@
 /*
-   Copyright 2019 Volker Berlin (i-net software)
+   Copyright 2019 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,7 +99,7 @@ public class JavaScriptWriter {
             if( !isFirst ) {
                 out.append( ",\n" );
             }
-            out.append( module.getKey() ).append( ':' );
+            appendPropertyName( out, module.getKey() ).append( ':' );
             Map<String, Function<String, Object>> functions = module.getValue();
 
             boolean hasContent = false;
@@ -121,7 +121,7 @@ public class JavaScriptWriter {
                         out.append( ",\n" );
                     }
                     String content = (String)func.getValue().apply( JAVA_SCRIPT_CONTENT );
-                    out.append( func.getKey() ).append( ':' ).append( content );
+                    appendPropertyName( out, func.getKey() ).append( ':' ).append( content );
                     isFirstFunc = false;
                 }
 
@@ -132,5 +132,37 @@ public class JavaScriptWriter {
             isFirst = false;
         }
         out.append( "\n};\nif (typeof module !== 'undefined') module.exports = wasmImports;" );
+    }
+
+    /**
+     * Write the name of a property of an object literal. If the name is not a valid identifier, for example the name of
+     * a lambda for a constructor reference with "&lt;init&gt;", then the name is quoted.
+     *
+     * @param out
+     *            the target for the script
+     * @param name
+     *            the property name
+     * @return the target
+     * @throws IOException
+     *             if any I/O error occur
+     */
+    private static Appendable appendPropertyName( Appendable out, String name ) throws IOException {
+        boolean isIdentifier = !name.isEmpty();
+        for( int i = 0; i < name.length() && isIdentifier; i++ ) {
+            char ch = name.charAt( i );
+            isIdentifier = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' || ch == '$' || (i > 0 && ch >= '0' && ch <= '9');
+        }
+        if( isIdentifier ) {
+            return out.append( name );
+        }
+        out.append( '"' );
+        for( int i = 0; i < name.length(); i++ ) {
+            char ch = name.charAt( i );
+            if( ch == '"' || ch == '\\' ) {
+                out.append( '\\' );
+            }
+            out.append( ch );
+        }
+        return out.append( '"' );
     }
 }

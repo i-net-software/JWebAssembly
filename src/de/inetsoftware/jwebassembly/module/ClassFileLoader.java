@@ -91,6 +91,28 @@ public class ClassFileLoader {
     }
 
     /**
+     * Load a new instance of the ClassFile without using the cache. This is needed for a template class that is used as
+     * partial class for multiple classes because {@link #partial(String, ClassFile)} modifies the partial ClassFile.
+     *
+     * @param className
+     *            the class name like "java/lang/Object"
+     * @return the ClassFile
+     * @throws IOException
+     *             If any I/O error occur
+     * @throws WasmException
+     *             if the class was not found
+     */
+    @Nonnull
+    ClassFile getNewInstance( @Nonnull String className ) throws IOException, WasmException {
+        try( InputStream stream = loader.getResourceAsStream( className + ".class" ) ) {
+            if( stream == null ) {
+                throw new WasmException( "Missing class: " + className, -1 );
+            }
+            return new ClassFile( stream );
+        }
+    }
+
+    /**
      * Get the ClassFile from cache or load it. This returns ever a ClassFile or throw an exception if not found.
      * 
      * @param className

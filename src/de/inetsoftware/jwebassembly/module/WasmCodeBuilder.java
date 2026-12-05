@@ -761,7 +761,10 @@ public abstract class WasmCodeBuilder {
         }
 
         instructions.add( instruction );
-        functions.markClassAsUsed( name.className );
+        if( !UnsafeManager.isReplacedMethod( name ) ) {
+            // the call will be replaced, the static initializer of the class is not needed
+            functions.markClassAsUsed( name.className );
+        }
     }
 
     /**
