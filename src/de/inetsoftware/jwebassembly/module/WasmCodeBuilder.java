@@ -15,6 +15,7 @@
  */
 package de.inetsoftware.jwebassembly.module;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -818,10 +819,38 @@ public abstract class WasmCodeBuilder {
      *            the line number in the Java source code
      */
     protected void addCallVirtualInstruction( FunctionName name, int javaCodePos, int lineNumber ) {
+        FunctionName calledName = name;
         name = functions.markAsNeeded( name, true );
+        if( types.valueOf( name.className ).getKind() == StructTypeKind.Interface ) {
+            // A virtual call of a method that is only declared in an interface (miranda method), for example
+            // AbstractImmutableList.get(int). The vtable index of an interface method is different in every class
+            // that implements the interface. That we need an interface call.
+            addCallInterfaceInstruction( name, javaCodePos, lineNumber );
+            return;
+        }
+        if( name == calledName && isMirandaCandidate( name ) ) {
+            // the alias to the interface method is set later in the scan, then the code is created again as interface call
+            options.getCallInterface(); // mark the function as needed
+        }
         addCallIndirectInstruction( new WasmCallVirtualInstruction( name, javaCodePos, lineNumber, types, options ) );
         options.getCallVirtual(); // mark the function as needed
         functions.markClassAsUsed( name.className );
+    }
+
+    /**
+     * Check if the method is not declared in its class. Then it can be a method that is only declared in an interface.
+     *
+     * @param name
+     *            the function name of a virtual call
+     * @return true, if the class does not declare the method
+     */
+    private boolean isMirandaCandidate( FunctionName name ) {
+        try {
+            ClassFile classFile = classFileLoader.get( name.className );
+            return classFile != null && classFile.getMethod( name.methodName, name.signature ) == null;
+        } catch( IOException ex ) {
+            throw WasmException.create( ex, -1 );
+        }
     }
 
     /**

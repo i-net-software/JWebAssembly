@@ -1,5 +1,5 @@
 /*
- * Copyright 2020 - 2021 Volker Berlin (i-net software)
+ * Copyright 2020 - 2026 Volker Berlin (i-net software)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -49,6 +49,7 @@ public class InterfaceOperations extends AbstractBaseTest {
             addParam( list, script, "getDefaultMultiImpl1" );
             addParam( list, script, "getDefaultMultiImpl2" );
             addParam( list, script, "abstractParent" );
+            addParam( list, script, "mirandaMethod" );
         }
         rule.setTestParameters( list );
         return list;
@@ -180,6 +181,100 @@ public class InterfaceOperations extends AbstractBaseTest {
             @Override
             public int add( int a, int b ) {
                 return a + b;
+            }
+        }
+
+        /**
+         * A virtual call of a method that is only declared in the interface (miranda method) like
+         * ImmutableCollections$AbstractImmutableList.equals() of Java 11 which calls get(int). The two implementations
+         * have the methods in different order and with an extra method so that the slots in the vtables are different.
+         */
+        @Export
+        static int mirandaMethod() {
+            Getter[] getters = { new GetterA(), new GetterB(), new GetterA() };
+            int result = 0;
+            for( Getter getter : getters ) {
+                result = result * 100 + ((AbstractGetter)getter).sum() + getter.extra();
+            }
+            OtherGetter other = new OtherGetter();
+            Getter otherGetter = other;
+            return result + other.first() + otherGetter.get( 0 );
+        }
+
+        /**
+         * A second class which implements the interface directly with a different vtable layout. The vtable index of
+         * the interface method must not depend on the order in which the classes are processed.
+         */
+        static class OtherGetter implements Getter {
+            int first() {
+                return 3;
+            }
+
+            @Override
+            public int extra() {
+                return 4;
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+
+            @Override
+            public int get( int i ) {
+                return 7;
+            }
+        }
+
+        static interface Getter {
+            int get( int i );
+
+            int size();
+
+            int extra();
+        }
+
+        static abstract class AbstractGetter implements Getter {
+            int sum() {
+                int s = 0;
+                for( int i = 0; i < size(); i++ ) {
+                    s += get( i ); // invokevirtual AbstractGetter.get(I)I, declared only in the interface
+                }
+                return s;
+            }
+        }
+
+        static class GetterA extends AbstractGetter {
+            @Override
+            public int size() {
+                return 2;
+            }
+
+            @Override
+            public int get( int i ) {
+                return i + 5;
+            }
+
+            @Override
+            public int extra() {
+                return 1;
+            }
+        }
+
+        static class GetterB extends AbstractGetter {
+            @Override
+            public int extra() {
+                return 2;
+            }
+
+            @Override
+            public int get( int i ) {
+                return i * 10 + 1;
+            }
+
+            @Override
+            public int size() {
+                return 3;
             }
         }
     }
