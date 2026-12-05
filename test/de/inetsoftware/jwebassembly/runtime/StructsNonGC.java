@@ -19,9 +19,15 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
 import java.util.function.DoubleUnaryOperator;
+import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
+import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
 import org.junit.ClassRule;
 import org.junit.runners.Parameterized.Parameters;
@@ -79,6 +85,12 @@ public class StructsNonGC extends AbstractBaseTest {
             addParam( list, script, "lambda3" );
             addParam( list, script, "lambdaWithInstanceAccess" );
             addParam( list, script, "lambdaInsideTryCatch" );
+            addParam( list, script, "lambdaCastParameter" );
+            addParam( list, script, "methodRefBoxing" );
+            addParam( list, script, "methodRefVirtual" );
+            addParam( list, script, "methodRefInterface" );
+            addParam( list, script, "methodRefConstructor" );
+            addParam( list, script, "methodRefWidening" );
             addParam( list, script, "simpleName_Object" );
             addParam( list, script, "simpleName_Anonymous" );
             addParam( list, script, "simpleName_Array" );
@@ -384,6 +396,63 @@ public class StructsNonGC extends AbstractBaseTest {
                 result = 42;
             }
             return result;
+        }
+
+        /** The parameter of the interface method is Object and must be cast to Integer */
+        @Export
+        static int lambdaCastParameter() {
+            Function<Integer, Integer> func = (x) -> x + 1;
+            return func.apply( 41 );
+        }
+
+        /** Unboxing of the parameter and boxing of the return value */
+        @Export
+        static int methodRefBoxing() {
+            Function<Integer, Integer> func = TestClass::twice;
+            return func.apply( 21 );
+        }
+
+        private static int twice( int value ) {
+            return 2 * value;
+        }
+
+        /** Method reference to a virtual method, the receiver is the first parameter */
+        @Export
+        static int methodRefVirtual() {
+            ToIntFunction<Integer> func = Integer::intValue;
+            return func.applyAsInt( 42 );
+        }
+
+        /** Method reference to an interface method, the boolean return value must be dropped */
+        @Export
+        static int methodRefInterface() {
+            List<Integer> list = new ArrayList<>();
+            BiConsumer<List<Integer>, Integer> add = List::add;
+            add.accept( list, 5 );
+            add.accept( list, 7 );
+            Consumer<Integer> boundAdd = list::add;
+            boundAdd.accept( 9 );
+            return list.size() * 100 + list.get( 2 );
+        }
+
+        /** Method reference to a constructor */
+        @Export
+        static int methodRefConstructor() {
+            Supplier<TestClass> supplier = TestClass::new;
+            TestClass test = supplier.get();
+            test.field = 5;
+            return test.field;
+        }
+
+        /** Widening of the int return value to double */
+        @Export
+        static double methodRefWidening() {
+            DoubleSupplier supplier = TestClass::fortyTwo;
+            return supplier.getAsDouble();
+        }
+
+        private static int fortyTwo() {
+            return 42;
         }
 
         @Export

@@ -37,6 +37,11 @@ public class LambdaMetaFactoryBootstrap extends BootstrapMethod {
     private final ConstantRef implMethod;
 
     /**
+     * The reference kind of the method handle of the implementation method.
+     */
+    private final int         implMethodKind;
+
+    /**
      * The signature and return type that should be enforced dynamically at invocation time. This may be the same as
      * {@code samMethodType}, or may be a specialization of it.
      */
@@ -50,7 +55,9 @@ public class LambdaMetaFactoryBootstrap extends BootstrapMethod {
         int argCount = input.readUnsignedShort();
 
         samMethodType = (String)constantPool.get( input.readUnsignedShort() );
-        implMethod = (ConstantRef)constantPool.get( input.readUnsignedShort() );
+        int implMethodIdx = input.readUnsignedShort();
+        implMethod = (ConstantRef)constantPool.get( implMethodIdx );
+        implMethodKind = constantPool.getReferenceKind( implMethodIdx );
         instantiatedMethodType = (String)constantPool.get( input.readUnsignedShort() );
 
         // skip extra parameters
@@ -79,4 +86,37 @@ public class LambdaMetaFactoryBootstrap extends BootstrapMethod {
     public ConstantRef getImplMethod() {
         return implMethod;
     }
+
+    /**
+     * The reference kind of the method handle of the implementation method.
+     *
+     * @return one of the REF_* constants
+     */
+    public int getImplMethodKind() {
+        return implMethodKind;
+    }
+
+    /**
+     * The signature and return type that should be enforced dynamically at invocation time.
+     *
+     * @return the signature
+     */
+    public String getInstantiatedMethodType() {
+        return instantiatedMethodType;
+    }
+
+    /** reference kind of a method handle for a virtual method */
+    public static final int REF_invokeVirtual       = 5;
+
+    /** reference kind of a method handle for a static method */
+    public static final int REF_invokeStatic        = 6;
+
+    /** reference kind of a method handle for a private instance method */
+    public static final int REF_invokeSpecial       = 7;
+
+    /** reference kind of a method handle for a constructor */
+    public static final int REF_newInvokeSpecial    = 8;
+
+    /** reference kind of a method handle for an interface method */
+    public static final int REF_invokeInterface     = 9;
 }

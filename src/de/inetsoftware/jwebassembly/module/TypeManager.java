@@ -52,6 +52,7 @@ import de.inetsoftware.jwebassembly.wasm.NamedStorageType;
 import de.inetsoftware.jwebassembly.wasm.StructOperator;
 import de.inetsoftware.jwebassembly.wasm.ValueType;
 import de.inetsoftware.jwebassembly.wasm.ValueTypeParser;
+import de.inetsoftware.jwebassembly.wasm.WasmBlockOperator;
 import de.inetsoftware.jwebassembly.watparser.WatParser;
 
 /**
@@ -691,7 +692,9 @@ public class TypeManager {
         } while( true );
         StructType interfaceType = (StructType)parser.next();
 
-        String typeName = implMethod.getClassName() + "$$" + implMethod.getName() + "/" + Math.abs( implMethod.getName().hashCode() );
+        // a method reference can be used with different interfaces or captured values, that the key must include all
+        String key = implMethod.getName() + implMethod.getType() + method.getImplMethodKind() + factorySignature + method.getSamMethodType() + method.getInstantiatedMethodType();
+        String typeName = implMethod.getClassName() + "$$" + implMethod.getName() + "/" + Math.abs( key.hashCode() );
 
         LambdaType type = (LambdaType)structTypes.get( typeName );
         if( type == null ) {
@@ -1578,43 +1581,401 @@ public class TypeManager {
 
                 @Override
                 protected WasmCodeBuilder getCodeBuilder( WatParser watParser ) {
-                    WasmCodeBuilder codebuilder = watParser;
                     ArrayList<AnyType> sig = new ArrayList<>();
                     sig.add( LambdaType.this );
                     for( Iterator<AnyType> it = getSignature( manager ); it.hasNext(); ) {
                         sig.add( it.next() );
                     }
                     watParser.reset( null, null, sig.iterator() );
-
-                    // first add the values from the Lambda constructor which is saved in the synthetic class
-                    for( int i = 0; i < paramFields.size(); i++ ) {
-                        codebuilder.addLoadStoreInstruction( LambdaType.this, true, 0, 0, -1 );
-                        codebuilder.addStructInstruction( StructOperator.GET, name, paramFields.get( i ), 0, lineNumber );
-                    }
-
-                    // forward the parameter from the current call without the THIS parameter because the call lambda method is static
-                    for( int i = 1; i < sig.size(); i++ ) {
-                        AnyType anyType = sig.get( i );
-                        if( anyType == null ) {
-                            break;
-                        }
-                        codebuilder.addLoadStoreInstruction( anyType, true, i, 0, lineNumber );
-                    }
-
-                    boolean needThisParameter = false;
-                    try {
-                        // a lambda expression function is mostly static else it need access to field.
-                        ClassFile classFile = classFileLoader.get( syntheticLambdaFunctionName.className );
-                        MethodInfo methodInfo = classFile.getMethod( syntheticLambdaFunctionName.methodName, syntheticLambdaFunctionName.signature );
-                        needThisParameter = !methodInfo.isStatic();
-                    } catch( Exception ex ) {
-                        throw WasmException.create( ex, null, syntheticLambdaFunctionName.className, syntheticLambdaFunctionName.methodName, lineNumber );
-                    }
-
-                    codebuilder.addCallInstruction( syntheticLambdaFunctionName, needThisParameter, 0, lineNumber );
+                    buildLambdaCode( watParser, method, syntheticLambdaFunctionName, lineNumber );
                     return watParser;
                 }
             };
+        }
+
+        /**
+         * Create the code of the lambda function like the LambdaMetafactory. The captured values from the fields and
+         * the parameters of the interface method are adapted (cast, unboxing, widening) to the parameters of the
+         * implementation method. The implementation method is called according to the reference kind of the method
+         * handle (static, special, virtual, interface or constructor). The return value is adapted (boxing) or dropped.
+         *
+         * @param codebuilder
+         *            the target for the instructions
+         * @param method
+         *            the bootstrap method
+         * @param implMethod
+         *            the implementation method
+         * @param lineNumber
+         *            the line number in the Java source code
+         */
+        private void buildLambdaCode( WasmCodeBuilder codebuilder, LambdaMetaFactoryBootstrap method, FunctionName implMethod, int lineNumber ) {
+            TypeManager types = TypeManager.this;
+            int kind = method.getImplMethodKind();
+            String samType = method.getSamMethodType();
+            String instantiatedType = method.getInstantiatedMethodType();
+            if( instantiatedType == null ) {
+                instantiatedType = samType;
+            }
+            if( kind == 0 ) {
+                // should not occur, the reference kind of the method handle is unknown
+                kind = isStaticMethod( implMethod, lineNumber ) ? LambdaMetaFactoryBootstrap.REF_invokeStatic : LambdaMetaFactoryBootstrap.REF_invokeSpecial;
+            }
+
+            // the parameters of the implementation method, an instance method has the receiver as first parameter
+            ArrayList<AnyType> implParams = new ArrayList<>();
+            ArrayList<String> implDescriptors = new ArrayList<>();
+            boolean hasReceiver = kind != LambdaMetaFactoryBootstrap.REF_invokeStatic && kind != LambdaMetaFactoryBootstrap.REF_newInvokeSpecial;
+            if( hasReceiver ) {
+                implParams.add( types.valueOf( implMethod.className ) );
+                implDescriptors.add( 'L' + implMethod.className + ';' );
+            }
+            String implReturnDescriptor = parseDescriptors( implMethod.signature, implDescriptors );
+            for( int i = implParams.size(); i < implDescriptors.size(); i++ ) {
+                implParams.add( descriptorType( implDescriptors.get( i ) ) );
+            }
+
+            ArrayList<String> samDescriptors = new ArrayList<>();
+            String samReturnDescriptor = parseDescriptors( samType, samDescriptors );
+            ArrayList<String> instDescriptors = new ArrayList<>();
+            String instReturnDescriptor = parseDescriptors( instantiatedType, instDescriptors );
+
+            int captured = paramFields.size();
+            if( captured + samDescriptors.size() != implParams.size() ) {
+                throw new WasmException( "Lambda parameter count does not match: " + implMethod.signatureName + " for " + samType, lineNumber );
+            }
+
+            if( kind == LambdaMetaFactoryBootstrap.REF_newInvokeSpecial ) {
+                // new + dup like the Java byte code
+                codebuilder.addStructInstruction( StructOperator.NEW_DEFAULT, implMethod.className, null, 0, lineNumber );
+                codebuilder.addDupInstruction( false, 0, lineNumber );
+            }
+
+            // first add the values from the Lambda constructor which is saved in the synthetic class
+            for( int i = 0; i < captured; i++ ) {
+                NamedStorageType field = paramFields.get( i );
+                codebuilder.addLoadStoreInstruction( LambdaType.this, true, 0, 0, lineNumber );
+                codebuilder.addStructInstruction( StructOperator.GET, getName(), field, 0, lineNumber );
+                if( i > 0 || !hasReceiver ) {
+                    adaptValue( codebuilder, field.getType(), null, implParams.get( i ), implDescriptors.get( i ), lineNumber );
+                }
+            }
+
+            // forward the parameter from the current call without the THIS parameter of the lambda function
+            for( int i = 0; i < samDescriptors.size(); i++ ) {
+                AnyType samParam = descriptorType( samDescriptors.get( i ) );
+                // without Java code every parameter use one slot, also long and double
+                codebuilder.addLoadStoreInstruction( samParam, true, i + 1, 0, lineNumber );
+                int implIdx = captured + i;
+                if( implIdx > 0 || !hasReceiver ) {
+                    // the receiver needs no cast, THIS of an instance method is declared as Object
+                    String fromDescriptor = i < instDescriptors.size() ? instDescriptors.get( i ) : samDescriptors.get( i );
+                    adaptValue( codebuilder, samParam, fromDescriptor, implParams.get( implIdx ), implDescriptors.get( implIdx ), lineNumber );
+                }
+            }
+
+            // call the implementation method
+            AnyType implReturn;
+            switch( kind ) {
+                case LambdaMetaFactoryBootstrap.REF_invokeStatic:
+                    codebuilder.addCallInstruction( implMethod, false, 0, lineNumber );
+                    implReturn = descriptorType( implReturnDescriptor );
+                    break;
+                case LambdaMetaFactoryBootstrap.REF_newInvokeSpecial:
+                    codebuilder.addCallInstruction( implMethod, true, 0, lineNumber );
+                    implReturn = types.valueOf( implMethod.className );
+                    implReturnDescriptor = 'L' + implMethod.className + ';';
+                    break;
+                case LambdaMetaFactoryBootstrap.REF_invokeInterface:
+                    codebuilder.addCallInterfaceInstruction( implMethod, 0, lineNumber );
+                    implReturn = descriptorType( implReturnDescriptor );
+                    break;
+                case LambdaMetaFactoryBootstrap.REF_invokeVirtual:
+                    if( !isPrivateMethod( implMethod ) ) {
+                        codebuilder.addCallVirtualInstruction( implMethod, 0, lineNumber );
+                        implReturn = descriptorType( implReturnDescriptor );
+                        break;
+                    }
+                    // private methods are not in the vtable, newer compilers use REF_invokeVirtual for private methods of the nest
+                    //$FALL-THROUGH$
+                default: // REF_invokeSpecial
+                    codebuilder.addCallInstruction( implMethod, true, 0, lineNumber );
+                    implReturn = descriptorType( implReturnDescriptor );
+            }
+
+            // adapt the return value
+            AnyType samReturn = descriptorType( samReturnDescriptor );
+            if( implReturn != null ) {
+                if( samReturn == null ) {
+                    // for example List::add as BiConsumer
+                    codebuilder.addBlockInstruction( WasmBlockOperator.DROP, null, 0, lineNumber );
+                } else {
+                    adaptValue( codebuilder, implReturn, implReturnDescriptor, samReturn, instReturnDescriptor, lineNumber );
+                }
+            }
+        }
+
+        /**
+         * Adapt a value on the stack to the required type like the LambdaMetafactory.
+         *
+         * @param codebuilder
+         *            the target for the instructions
+         * @param from
+         *            the type of the value on the stack
+         * @param fromDescriptor
+         *            the Java descriptor of the value or null if unknown
+         * @param to
+         *            the required type
+         * @param toDescriptor
+         *            the Java descriptor of the required type
+         * @param lineNumber
+         *            the line number in the Java source code
+         */
+        private void adaptValue( WasmCodeBuilder codebuilder, AnyType from, @Nullable String fromDescriptor, AnyType to, String toDescriptor, int lineNumber ) {
+            boolean fromRef = from.isRefType();
+            boolean toRef = to.isRefType();
+            if( fromRef && toRef ) {
+                if( to instanceof StructType ) {
+                    switch( ((StructType)to).getKind() ) {
+                        case normal:
+                        case array:
+                        case array_native:
+                            codebuilder.addCastToType( to, 0, lineNumber );
+                            break;
+                        default:
+                            // interfaces and JavaScript values have no own WebAssembly type
+                    }
+                }
+            } else if( fromRef ) {
+                // unboxing, use the wrapper of the instantiated type if possible, for example Integer to long
+                char primitive = toDescriptor.charAt( 0 );
+                String wrapper = fromDescriptor == null ? null : fromDescriptor.substring( 1, fromDescriptor.length() - 1 );
+                char unboxed = unboxedType( wrapper );
+                if( unboxed == 0 ) {
+                    unboxed = primitive;
+                    wrapper = wrapperClass( primitive );
+                }
+                String methodName = primitiveName( unboxed ) + "Value";
+                codebuilder.addCallInstruction( new FunctionName( wrapper, methodName, "()" + unboxed ), true, 0, lineNumber );
+                widen( codebuilder, descriptorType( String.valueOf( unboxed ) ), to, lineNumber );
+            } else if( toRef ) {
+                // boxing
+                char primitive = fromDescriptor != null ? fromDescriptor.charAt( 0 ) : descriptorChar( from );
+                String wrapper = wrapperClass( primitive );
+                codebuilder.addCallInstruction( new FunctionName( wrapper, "valueOf", "(" + primitive + ")L" + wrapper + ';' ), false, 0, lineNumber );
+            } else {
+                widen( codebuilder, from, to, lineNumber );
+            }
+        }
+
+        /**
+         * Add a widening primitive conversion if needed.
+         *
+         * @param codebuilder
+         *            the target for the instructions
+         * @param from
+         *            the type on the stack
+         * @param to
+         *            the required type
+         * @param lineNumber
+         *            the line number in the Java source code
+         */
+        private void widen( WasmCodeBuilder codebuilder, AnyType from, AnyType to, int lineNumber ) {
+            ValueTypeConvertion conversion = null;
+            if( from == ValueType.i32 ) {
+                conversion = to == ValueType.i64 ? ValueTypeConvertion.i2l : to == ValueType.f32 ? ValueTypeConvertion.i2f : to == ValueType.f64 ? ValueTypeConvertion.i2d : null;
+            } else if( from == ValueType.i64 ) {
+                conversion = to == ValueType.f32 ? ValueTypeConvertion.l2f : to == ValueType.f64 ? ValueTypeConvertion.l2d : null;
+            } else if( from == ValueType.f32 ) {
+                conversion = to == ValueType.f64 ? ValueTypeConvertion.f2d : null;
+            }
+            if( conversion != null ) {
+                codebuilder.addConvertInstruction( conversion, 0, lineNumber );
+            }
+        }
+
+        /**
+         * Split a method signature into the descriptors of the parameters.
+         *
+         * @param signature
+         *            the method signature like "(ILjava/lang/String;)V"
+         * @param params
+         *            target for the parameter descriptors
+         * @return the descriptor of the return type
+         */
+        private String parseDescriptors( String signature, ArrayList<String> params ) {
+            int idx = 1; // skip '('
+            while( signature.charAt( idx ) != ')' ) {
+                int start = idx;
+                while( signature.charAt( idx ) == '[' ) {
+                    idx++;
+                }
+                if( signature.charAt( idx ) == 'L' ) {
+                    idx = signature.indexOf( ';', idx );
+                }
+                idx++;
+                params.add( signature.substring( start, idx ) );
+            }
+            return signature.substring( idx + 1 );
+        }
+
+        /**
+         * Get the type of a Java descriptor.
+         *
+         * @param descriptor
+         *            the descriptor like "I" or "Ljava/lang/String;"
+         * @return the type or null for void
+         */
+        @Nullable
+        private AnyType descriptorType( String descriptor ) {
+            if( "V".equals( descriptor ) ) {
+                return null;
+            }
+            return new ValueTypeParser( descriptor, TypeManager.this ).next();
+        }
+
+        /**
+         * Get the primitive descriptor of a WebAssembly type
+         *
+         * @param type
+         *            the type
+         * @return the descriptor character
+         */
+        private char descriptorChar( AnyType type ) {
+            if( type == ValueType.i64 ) {
+                return 'J';
+            }
+            if( type == ValueType.f32 ) {
+                return 'F';
+            }
+            if( type == ValueType.f64 ) {
+                return 'D';
+            }
+            return 'I';
+        }
+
+        /**
+         * Get the wrapper class of a primitive type.
+         *
+         * @param primitive
+         *            the primitive descriptor
+         * @return the class name
+         */
+        private String wrapperClass( char primitive ) {
+            switch( primitive ) {
+                case 'Z':
+                    return "java/lang/Boolean";
+                case 'B':
+                    return "java/lang/Byte";
+                case 'C':
+                    return "java/lang/Character";
+                case 'S':
+                    return "java/lang/Short";
+                case 'J':
+                    return "java/lang/Long";
+                case 'F':
+                    return "java/lang/Float";
+                case 'D':
+                    return "java/lang/Double";
+                default:
+                    return "java/lang/Integer";
+            }
+        }
+
+        /**
+         * Get the primitive type of a wrapper class.
+         *
+         * @param wrapper
+         *            the class name or null
+         * @return the primitive descriptor or 0 if it is not a wrapper class
+         */
+        private char unboxedType( @Nullable String wrapper ) {
+            if( wrapper == null ) {
+                return 0;
+            }
+            switch( wrapper ) {
+                case "java/lang/Boolean":
+                    return 'Z';
+                case "java/lang/Byte":
+                    return 'B';
+                case "java/lang/Character":
+                    return 'C';
+                case "java/lang/Short":
+                    return 'S';
+                case "java/lang/Integer":
+                    return 'I';
+                case "java/lang/Long":
+                    return 'J';
+                case "java/lang/Float":
+                    return 'F';
+                case "java/lang/Double":
+                    return 'D';
+                default:
+                    return 0;
+            }
+        }
+
+        /**
+         * Get the Java name of a primitive type.
+         *
+         * @param primitive
+         *            the primitive descriptor
+         * @return the name like "int"
+         */
+        private String primitiveName( char primitive ) {
+            switch( primitive ) {
+                case 'Z':
+                    return "boolean";
+                case 'B':
+                    return "byte";
+                case 'C':
+                    return "char";
+                case 'S':
+                    return "short";
+                case 'J':
+                    return "long";
+                case 'F':
+                    return "float";
+                case 'D':
+                    return "double";
+                default:
+                    return "int";
+            }
+        }
+
+        /**
+         * If the method is static.
+         *
+         * @param name
+         *            the method
+         * @param lineNumber
+         *            the line number in the Java source code
+         * @return true, if static
+         */
+        private boolean isStaticMethod( FunctionName name, int lineNumber ) {
+            try {
+                ClassFile classFile = classFileLoader.get( name.className );
+                MethodInfo methodInfo = classFile.getMethod( name.methodName, name.signature );
+                return methodInfo.isStatic();
+            } catch( Exception ex ) {
+                throw WasmException.create( ex, null, name.className, name.methodName, lineNumber );
+            }
+        }
+
+        /**
+         * If the method is private. Private methods are not in the vtable and must be called directly.
+         *
+         * @param name
+         *            the method
+         * @return true, if private
+         */
+        private boolean isPrivateMethod( FunctionName name ) {
+            try {
+                ClassFile classFile = classFileLoader.get( name.className );
+                MethodInfo methodInfo = classFile == null ? null : classFile.getMethod( name.methodName, name.signature );
+                return methodInfo != null && methodInfo.isPrivate();
+            } catch( Exception ex ) {
+                return false;
+            }
         }
 
         /**

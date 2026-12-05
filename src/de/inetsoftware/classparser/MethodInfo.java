@@ -104,6 +104,15 @@ public class MethodInfo implements Member {
     }
 
     /**
+     * If the method is private.
+     *
+     * @return true, if private
+     */
+    public boolean isPrivate() {
+        return (accessFlags & 0x0002) > 0;
+    }
+
+    /**
      * If the method is native
      * 
      * @return true, if abstract

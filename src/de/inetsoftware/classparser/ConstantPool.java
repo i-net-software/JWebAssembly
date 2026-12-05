@@ -25,6 +25,10 @@ import java.io.IOException;
 public class ConstantPool {
 
     private final Object[] constantPool;
+
+    /** the reference kind of the CONSTANT_MethodHandle entries, 0 for all other entries */
+    private final byte[]   referenceKinds;
+
     public static final int CONSTANT_Utf8 = 1;
     public static final int CONSTANT_Integer = 3;
     public static final int CONSTANT_Float = 4;
@@ -52,6 +56,7 @@ public class ConstantPool {
     ConstantPool( DataInputStream input ) throws IOException {
         int count = input.readUnsignedShort();
         Object[] pool = constantPool = new Object[count];
+        referenceKinds = new byte[count];
         for( int i = 1; i < count; i++ ) {
             byte type = input.readByte();
             switch( type ) {
@@ -87,7 +92,9 @@ public class ConstantPool {
                     pool[i] = new int[] { type, input.readUnsignedShort(), input.readUnsignedShort() };
                     break;
                 case CONSTANT_MethodHandle:
-                    pool[i] = new int[] { type, input.readUnsignedByte(), input.readUnsignedShort() };
+                    int referenceKind = input.readUnsignedByte();
+                    referenceKinds[i] = (byte)referenceKind;
+                    pool[i] = new int[] { type, referenceKind, input.readUnsignedShort() };
                     break;
                 default:
                     throw new IOException( "Unknown constant pool type: " + type );
@@ -161,6 +168,19 @@ public class ConstantPool {
      */
     public Object get( int index ) {
         return constantPool[index];
+    }
+
+    /**
+     * Get the reference kind of a CONSTANT_MethodHandle entry. The entry self is resolved to the referenced
+     * ConstantRef.
+     *
+     * @param index
+     *            the index
+     * @return the reference kind (REF_invokeVirtual = 5 ... REF_invokeInterface = 9) or 0 if it is not a method handle
+     * @see <a href="https://docs.oracle.com/javase/specs/jvms/se11/html/jvms-5.html#jvms-5.4.3.5">Method Type and Method Handle Resolution</a>
+     */
+    public int getReferenceKind( int index ) {
+        return referenceKinds[index];
     }
 
     /**
