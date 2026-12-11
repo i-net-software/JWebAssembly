@@ -2,23 +2,23 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'signing'
-    id 'com.github.kt3k.coveralls' version '2.11.0' // Coverage
+    id 'com.github.kt3k.coveralls' version '2.12.2' // Coverage
 }
 
 def majorJavaVersion = JavaVersion.current().getMajorVersion() as int
-if( majorJavaVersion < 11 ) {
-    sourceCompatibility = 1.8
-} else {
-    sourceCompatibility = 11
+java {
+    sourceCompatibility = majorJavaVersion < 11 ? JavaVersion.VERSION_1_8 : JavaVersion.VERSION_11
 }
 
-group 'de.inetsoftware'
-archivesBaseName = 'jwebassembly-compiler'
+group = 'de.inetsoftware'
+base {
+    archivesName = 'jwebassembly-compiler'
+}
 version = '0.4'
 
 repositories {
     mavenCentral()
-    maven { url 'https://jitpack.io' } // for snapshot of the API
+    maven { url = 'https://jitpack.io' } // for snapshot of the API
 }
 
 dependencies {
@@ -81,7 +81,7 @@ task sourcesJar(type: Jar, dependsOn: classes) {
 
 task javadocJar(type: Jar, dependsOn: javadoc) {
     archiveClassifier = 'javadoc'
-    from javadoc.destinationDir
+    from javadoc
 }
 
 build {
@@ -130,7 +130,7 @@ publishing {
             from components.java
             artifact sourcesJar
             artifact javadocJar
-            artifactId archivesBaseName
+            artifactId = base.archivesName.get()
             pom {
                 name = 'JWebAssembly-Compiler'
                 description = 'A Java to WebAssembly compiler.'
@@ -160,11 +160,11 @@ publishing {
     }
     repositories {
         maven {
-            url 'https://oss.sonatype.org/service/local/staging/deploy/maven2'
+            url = 'https://oss.sonatype.org/service/local/staging/deploy/maven2'
             if (project.hasProperty("ossrhUsername") ) {
                 credentials {
-                    username ossrhUsername
-                    password ossrhPassword
+                    username = ossrhUsername
+                    password = ossrhPassword
                 }
             }
         }
