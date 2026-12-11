@@ -104,8 +104,14 @@ class WasmArrayInstruction extends WasmInstruction {
                             case i8:
                                 cmd = "new Int8Array(l)"; // Java bytes are signed
                                 break;
+                            case bool:
+                                cmd = "new Uint8Array(l)";
+                                break;
                             case i16:
                                 cmd = "new Int16Array(l)";
+                                break;
+                            case u16:
+                                cmd = "new Uint16Array(l)"; // Java chars are unsigned
                                 break;
                             case i32:
                                 cmd = "new Int32Array(l)";

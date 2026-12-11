@@ -52,6 +52,7 @@ public class ArrayOperations extends AbstractBaseTest {
             addParam( list, script, "cloneObjectArray" );
             addParam( list, script, "loopByte" );
             addParam( list, script, "byteArraySign" );
+            addParam( list, script, "charBooleanArrays" );
             addParam( list, script, "loopShort" );
             addParam( list, script, "loopChar" );
             addParam( list, script, "loopInt" );
@@ -131,6 +132,34 @@ public class ArrayOperations extends AbstractBaseTest {
                 }
             }
             return sum;
+        }
+
+        /**
+         * Default values, unsigned values, clone and arraycopy of char and boolean arrays.
+         */
+        @Export
+        static int charBooleanArrays() {
+            char[] chars = new char[4];
+            chars[1] = (char)0xFFFF;
+            chars[2] = 'a';
+            char[] clone = chars.clone();
+            clone[3] = (char)-2; // 0xFFFE
+            System.arraycopy( clone, 1, chars, 0, 3 );
+            boolean[] bools = new boolean[3];
+            bools[1] = true;
+            boolean[] boolClone = bools.clone();
+            boolClone[2] = !boolClone[0];
+            int result = 0;
+            for( char ch : chars ) {
+                result = result * 31 + ch;
+            }
+            for( boolean b : boolClone ) {
+                result = result * 31 + (b ? 1 : 0);
+            }
+            for( boolean b : bools ) {
+                result = result * 31 + (b ? 1 : 0);
+            }
+            return result;
         }
 
         @Export
