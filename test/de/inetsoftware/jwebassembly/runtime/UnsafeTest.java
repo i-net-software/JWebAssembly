@@ -1,5 +1,5 @@
 /*
- * Copyright 2022 Volker Berlin (i-net software)
+ * Copyright 2022 - 2026 Volker Berlin (i-net software)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +23,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import org.junit.ClassRule;
 import org.junit.runners.Parameterized.Parameters;
@@ -59,6 +60,7 @@ public class UnsafeTest extends AbstractBaseTest {
             addParam( list, script, "getAndSetReference" );
             addParam( list, script, "lazySetReference" );
             addParam( list, script, "atomicReferenceFieldUpdater" );
+            addParam( list, script, "atomicReferenceFieldUpdaterDirect" );
             addParam( list, script, "putLong" );
         }
         rule.setTestParameters( list );
@@ -180,6 +182,22 @@ public class UnsafeTest extends AbstractBaseTest {
             BufferedInputStream stream = new BufferedInputStream( input );
             stream.close();
             return 42;
+        }
+
+        /** Direct use of an AtomicReferenceFieldUpdater on an own class */
+        @Export
+        static int atomicReferenceFieldUpdaterDirect() {
+            UpdaterHolder holder = new UpdaterHolder();
+            int result = UpdaterHolder.UPDATER.compareAndSet( holder, null, "first" ) ? 1 : 0;
+            result = result * 10 + (UpdaterHolder.UPDATER.compareAndSet( holder, null, "second" ) ? 1 : 0);
+            result = result * 10 + (UpdaterHolder.UPDATER.compareAndSet( holder, "first", "third" ) ? 1 : 0);
+            return result * 10 + holder.value.length(); // 1015
+        }
+
+        static class UpdaterHolder {
+            volatile String value;
+
+            static final AtomicReferenceFieldUpdater<UpdaterHolder, String> UPDATER = AtomicReferenceFieldUpdater.newUpdater( UpdaterHolder.class, String.class, "value" );
         }
 
         @Export

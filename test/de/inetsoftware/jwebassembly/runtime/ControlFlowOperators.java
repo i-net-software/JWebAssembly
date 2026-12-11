@@ -109,6 +109,8 @@ public class ControlFlowOperators extends AbstractBaseTest {
             addParam( list, script, "switchBreakInNestedIf" );
             addParam( list, script, "switchContinueInIfElse" );
             addParam( list, script, "lookupSwitchWithoutDefault" );
+            addParam( list, script, "conditionalInConcatInElse" );
+            addParam( list, script, "tableSwitchLarge" );
         }
         rule.setTestParameters( list );
         return list;
@@ -1201,6 +1203,302 @@ public class ControlFlowOperators extends AbstractBaseTest {
                 // ignore
             }
             return 3;
+        }
+
+        /**
+         * A conditional operator inside a string concatenation as method parameter in the ELSE block, like in the
+         * parser of JSqlParser (IntervalExpression).
+         */
+        @Export
+        static int conditionalInConcatInElse() {
+            return conditionalInConcatInElse( 0, true ) * 1000 + conditionalInConcatInElse( 1, true ) * 10 + conditionalInConcatInElse( 1, false ); // 3032
+        }
+
+        private static int conditionalInConcatInElse( int result, boolean signed ) {
+            String token = "42";
+            if( result == 0 ) {
+                result = 3;
+            } else {
+                result = length( (signed ? "-" : "") + token );
+            }
+            return result;
+        }
+
+        private static int length( String str ) {
+            return str.length();
+        }
+
+        /**
+         * A tableswitch with 256 cases and the default as first case. It calculate a CRC32 with the switch as lookup
+         * table.
+         */
+        @Export
+        static int tableSwitchLarge() {
+            byte[] data = { 1, 2, 3, 4, 5, 6, -1, -128, 127, 0 };
+            int crc = 0 ^ (-1);
+            for( int i = 0; i < data.length; i++ ) {
+                int val;
+                switch( (crc ^ data[i]) & 0xFF ) {
+                    default: val = 0x0;break;
+                    case 1: val = 0x77073096;break;
+                    case 2: val = 0xee0e612c;break;
+                    case 3: val = 0x990951ba;break;
+                    case 4: val = 0x76dc419;break;
+                    case 5: val = 0x706af48f;break;
+                    case 6: val = 0xe963a535;break;
+                    case 7: val = 0x9e6495a3;break;
+                    case 8: val = 0xedb8832;break;
+                    case 9: val = 0x79dcb8a4;break;
+                    case 10: val = 0xe0d5e91e;break;
+                    case 11: val = 0x97d2d988;break;
+                    case 12: val = 0x9b64c2b;break;
+                    case 13: val = 0x7eb17cbd;break;
+                    case 14: val = 0xe7b82d07;break;
+                    case 15: val = 0x90bf1d91;break;
+                    case 16: val = 0x1db71064;break;
+                    case 17: val = 0x6ab020f2;break;
+                    case 18: val = 0xf3b97148;break;
+                    case 19: val = 0x84be41de;break;
+                    case 20: val = 0x1adad47d;break;
+                    case 21: val = 0x6ddde4eb;break;
+                    case 22: val = 0xf4d4b551;break;
+                    case 23: val = 0x83d385c7;break;
+                    case 24: val = 0x136c9856;break;
+                    case 25: val = 0x646ba8c0;break;
+                    case 26: val = 0xfd62f97a;break;
+                    case 27: val = 0x8a65c9ec;break;
+                    case 28: val = 0x14015c4f;break;
+                    case 29: val = 0x63066cd9;break;
+                    case 30: val = 0xfa0f3d63;break;
+                    case 31: val = 0x8d080df5;break;
+                    case 32: val = 0x3b6e20c8;break;
+                    case 33: val = 0x4c69105e;break;
+                    case 34: val = 0xd56041e4;break;
+                    case 35: val = 0xa2677172;break;
+                    case 36: val = 0x3c03e4d1;break;
+                    case 37: val = 0x4b04d447;break;
+                    case 38: val = 0xd20d85fd;break;
+                    case 39: val = 0xa50ab56b;break;
+                    case 40: val = 0x35b5a8fa;break;
+                    case 41: val = 0x42b2986c;break;
+                    case 42: val = 0xdbbbc9d6;break;
+                    case 43: val = 0xacbcf940;break;
+                    case 44: val = 0x32d86ce3;break;
+                    case 45: val = 0x45df5c75;break;
+                    case 46: val = 0xdcd60dcf;break;
+                    case 47: val = 0xabd13d59;break;
+                    case 48: val = 0x26d930ac;break;
+                    case 49: val = 0x51de003a;break;
+                    case 50: val = 0xc8d75180;break;
+                    case 51: val = 0xbfd06116;break;
+                    case 52: val = 0x21b4f4b5;break;
+                    case 53: val = 0x56b3c423;break;
+                    case 54: val = 0xcfba9599;break;
+                    case 55: val = 0xb8bda50f;break;
+                    case 56: val = 0x2802b89e;break;
+                    case 57: val = 0x5f058808;break;
+                    case 58: val = 0xc60cd9b2;break;
+                    case 59: val = 0xb10be924;break;
+                    case 60: val = 0x2f6f7c87;break;
+                    case 61: val = 0x58684c11;break;
+                    case 62: val = 0xc1611dab;break;
+                    case 63: val = 0xb6662d3d;break;
+                    case 64: val = 0x76dc4190;break;
+                    case 65: val = 0x1db7106;break;
+                    case 66: val = 0x98d220bc;break;
+                    case 67: val = 0xefd5102a;break;
+                    case 68: val = 0x71b18589;break;
+                    case 69: val = 0x6b6b51f;break;
+                    case 70: val = 0x9fbfe4a5;break;
+                    case 71: val = 0xe8b8d433;break;
+                    case 72: val = 0x7807c9a2;break;
+                    case 73: val = 0xf00f934;break;
+                    case 74: val = 0x9609a88e;break;
+                    case 75: val = 0xe10e9818;break;
+                    case 76: val = 0x7f6a0dbb;break;
+                    case 77: val = 0x86d3d2d;break;
+                    case 78: val = 0x91646c97;break;
+                    case 79: val = 0xe6635c01;break;
+                    case 80: val = 0x6b6b51f4;break;
+                    case 81: val = 0x1c6c6162;break;
+                    case 82: val = 0x856530d8;break;
+                    case 83: val = 0xf262004e;break;
+                    case 84: val = 0x6c0695ed;break;
+                    case 85: val = 0x1b01a57b;break;
+                    case 86: val = 0x8208f4c1;break;
+                    case 87: val = 0xf50fc457;break;
+                    case 88: val = 0x65b0d9c6;break;
+                    case 89: val = 0x12b7e950;break;
+                    case 90: val = 0x8bbeb8ea;break;
+                    case 91: val = 0xfcb9887c;break;
+                    case 92: val = 0x62dd1ddf;break;
+                    case 93: val = 0x15da2d49;break;
+                    case 94: val = 0x8cd37cf3;break;
+                    case 95: val = 0xfbd44c65;break;
+                    case 96: val = 0x4db26158;break;
+                    case 97: val = 0x3ab551ce;break;
+                    case 98: val = 0xa3bc0074;break;
+                    case 99: val = 0xd4bb30e2;break;
+                    case 100: val = 0x4adfa541;break;
+                    case 101: val = 0x3dd895d7;break;
+                    case 102: val = 0xa4d1c46d;break;
+                    case 103: val = 0xd3d6f4fb;break;
+                    case 104: val = 0x4369e96a;break;
+                    case 105: val = 0x346ed9fc;break;
+                    case 106: val = 0xad678846;break;
+                    case 107: val = 0xda60b8d0;break;
+                    case 108: val = 0x44042d73;break;
+                    case 109: val = 0x33031de5;break;
+                    case 110: val = 0xaa0a4c5f;break;
+                    case 111: val = 0xdd0d7cc9;break;
+                    case 112: val = 0x5005713c;break;
+                    case 113: val = 0x270241aa;break;
+                    case 114: val = 0xbe0b1010;break;
+                    case 115: val = 0xc90c2086;break;
+                    case 116: val = 0x5768b525;break;
+                    case 117: val = 0x206f85b3;break;
+                    case 118: val = 0xb966d409;break;
+                    case 119: val = 0xce61e49f;break;
+                    case 120: val = 0x5edef90e;break;
+                    case 121: val = 0x29d9c998;break;
+                    case 122: val = 0xb0d09822;break;
+                    case 123: val = 0xc7d7a8b4;break;
+                    case 124: val = 0x59b33d17;break;
+                    case 125: val = 0x2eb40d81;break;
+                    case 126: val = 0xb7bd5c3b;break;
+                    case 127: val = 0xc0ba6cad;break;
+                    case 128: val = 0xedb88320;break;
+                    case 129: val = 0x9abfb3b6;break;
+                    case 130: val = 0x3b6e20c;break;
+                    case 131: val = 0x74b1d29a;break;
+                    case 132: val = 0xead54739;break;
+                    case 133: val = 0x9dd277af;break;
+                    case 134: val = 0x4db2615;break;
+                    case 135: val = 0x73dc1683;break;
+                    case 136: val = 0xe3630b12;break;
+                    case 137: val = 0x94643b84;break;
+                    case 138: val = 0xd6d6a3e;break;
+                    case 139: val = 0x7a6a5aa8;break;
+                    case 140: val = 0xe40ecf0b;break;
+                    case 141: val = 0x9309ff9d;break;
+                    case 142: val = 0xa00ae27;break;
+                    case 143: val = 0x7d079eb1;break;
+                    case 144: val = 0xf00f9344;break;
+                    case 145: val = 0x8708a3d2;break;
+                    case 146: val = 0x1e01f268;break;
+                    case 147: val = 0x6906c2fe;break;
+                    case 148: val = 0xf762575d;break;
+                    case 149: val = 0x806567cb;break;
+                    case 150: val = 0x196c3671;break;
+                    case 151: val = 0x6e6b06e7;break;
+                    case 152: val = 0xfed41b76;break;
+                    case 153: val = 0x89d32be0;break;
+                    case 154: val = 0x10da7a5a;break;
+                    case 155: val = 0x67dd4acc;break;
+                    case 156: val = 0xf9b9df6f;break;
+                    case 157: val = 0x8ebeeff9;break;
+                    case 158: val = 0x17b7be43;break;
+                    case 159: val = 0x60b08ed5;break;
+                    case 160: val = 0xd6d6a3e8;break;
+                    case 161: val = 0xa1d1937e;break;
+                    case 162: val = 0x38d8c2c4;break;
+                    case 163: val = 0x4fdff252;break;
+                    case 164: val = 0xd1bb67f1;break;
+                    case 165: val = 0xa6bc5767;break;
+                    case 166: val = 0x3fb506dd;break;
+                    case 167: val = 0x48b2364b;break;
+                    case 168: val = 0xd80d2bda;break;
+                    case 169: val = 0xaf0a1b4c;break;
+                    case 170: val = 0x36034af6;break;
+                    case 171: val = 0x41047a60;break;
+                    case 172: val = 0xdf60efc3;break;
+                    case 173: val = 0xa867df55;break;
+                    case 174: val = 0x316e8eef;break;
+                    case 175: val = 0x4669be79;break;
+                    case 176: val = 0xcb61b38c;break;
+                    case 177: val = 0xbc66831a;break;
+                    case 178: val = 0x256fd2a0;break;
+                    case 179: val = 0x5268e236;break;
+                    case 180: val = 0xcc0c7795;break;
+                    case 181: val = 0xbb0b4703;break;
+                    case 182: val = 0x220216b9;break;
+                    case 183: val = 0x5505262f;break;
+                    case 184: val = 0xc5ba3bbe;break;
+                    case 185: val = 0xb2bd0b28;break;
+                    case 186: val = 0x2bb45a92;break;
+                    case 187: val = 0x5cb36a04;break;
+                    case 188: val = 0xc2d7ffa7;break;
+                    case 189: val = 0xb5d0cf31;break;
+                    case 190: val = 0x2cd99e8b;break;
+                    case 191: val = 0x5bdeae1d;break;
+                    case 192: val = 0x9b64c2b0;break;
+                    case 193: val = 0xec63f226;break;
+                    case 194: val = 0x756aa39c;break;
+                    case 195: val = 0x26d930a;break;
+                    case 196: val = 0x9c0906a9;break;
+                    case 197: val = 0xeb0e363f;break;
+                    case 198: val = 0x72076785;break;
+                    case 199: val = 0x5005713;break;
+                    case 200: val = 0x95bf4a82;break;
+                    case 201: val = 0xe2b87a14;break;
+                    case 202: val = 0x7bb12bae;break;
+                    case 203: val = 0xcb61b38;break;
+                    case 204: val = 0x92d28e9b;break;
+                    case 205: val = 0xe5d5be0d;break;
+                    case 206: val = 0x7cdcefb7;break;
+                    case 207: val = 0xbdbdf21;break;
+                    case 208: val = 0x86d3d2d4;break;
+                    case 209: val = 0xf1d4e242;break;
+                    case 210: val = 0x68ddb3f8;break;
+                    case 211: val = 0x1fda836e;break;
+                    case 212: val = 0x81be16cd;break;
+                    case 213: val = 0xf6b9265b;break;
+                    case 214: val = 0x6fb077e1;break;
+                    case 215: val = 0x18b74777;break;
+                    case 216: val = 0x88085ae6;break;
+                    case 217: val = 0xff0f6a70;break;
+                    case 218: val = 0x66063bca;break;
+                    case 219: val = 0x11010b5c;break;
+                    case 220: val = 0x8f659eff;break;
+                    case 221: val = 0xf862ae69;break;
+                    case 222: val = 0x616bffd3;break;
+                    case 223: val = 0x166ccf45;break;
+                    case 224: val = 0xa00ae278;break;
+                    case 225: val = 0xd70dd2ee;break;
+                    case 226: val = 0x4e048354;break;
+                    case 227: val = 0x3903b3c2;break;
+                    case 228: val = 0xa7672661;break;
+                    case 229: val = 0xd06016f7;break;
+                    case 230: val = 0x4969474d;break;
+                    case 231: val = 0x3e6e77db;break;
+                    case 232: val = 0xaed16a4a;break;
+                    case 233: val = 0xd9d65adc;break;
+                    case 234: val = 0x40df0b66;break;
+                    case 235: val = 0x37d83bf0;break;
+                    case 236: val = 0xa9bcae53;break;
+                    case 237: val = 0xdebb9ec5;break;
+                    case 238: val = 0x47b2cf7f;break;
+                    case 239: val = 0x30b5ffe9;break;
+                    case 240: val = 0xbdbdf21c;break;
+                    case 241: val = 0xcabac28a;break;
+                    case 242: val = 0x53b39330;break;
+                    case 243: val = 0x24b4a3a6;break;
+                    case 244: val = 0xbad03605;break;
+                    case 245: val = 0xcdd70693;break;
+                    case 246: val = 0x54de5729;break;
+                    case 247: val = 0x23d967bf;break;
+                    case 248: val = 0xb3667a2e;break;
+                    case 249: val = 0xc4614ab8;break;
+                    case 250: val = 0x5d681b02;break;
+                    case 251: val = 0x2a6f2b94;break;
+                    case 252: val = 0xb40bbe37;break;
+                    case 253: val = 0xc30c8ea1;break;
+                    case 254: val = 0x5a05df1b;break;
+                    case 255: val = 0x2d02ef8d;break;
+                }
+                crc = (crc >>> 8) ^ val;
+            }
+            return crc ^ (-1);
         }
     }
 }

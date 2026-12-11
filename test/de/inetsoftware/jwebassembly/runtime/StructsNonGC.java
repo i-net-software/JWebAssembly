@@ -96,6 +96,12 @@ public class StructsNonGC extends AbstractBaseTest {
             addParam( list, script, "simpleName_Array" );
             addParam( list, script, "simpleName_InnerClass" );
             addParam( list, script, "simpleName_LocalClass" );
+            addParam( list, script, "canonicalName_Object" );
+            addParam( list, script, "canonicalName_Anonymous" );
+            addParam( list, script, "canonicalName_Array" );
+            addParam( list, script, "canonicalName_InnerClass" );
+            addParam( list, script, "canonicalName_LocalClass" );
+            addParam( list, script, "canonicalName_Primitive" );
             addParam( list, script, "isPrimitive_int" );
             addParam( list, script, "isPrimitive_Object" );
             addParam( list, script, "cloneObject" );
@@ -320,6 +326,49 @@ public class StructsNonGC extends AbstractBaseTest {
             Object obj = new Foobar();
             Class clazz = obj.getClass();
             return JSObject.domString( clazz.getSimpleName() );
+        }
+
+        @Export
+        static DOMString canonicalName_Object() {
+            Object obj = new Object();
+            Class clazz = obj.getClass();
+            return JSObject.domString( String.valueOf( clazz.getCanonicalName() ) );
+        }
+
+        /** an anonymous class has no canonical name */
+        @Export
+        static DOMString canonicalName_Anonymous() {
+            Object obj = new Object() {};
+            Class clazz = obj.getClass();
+            return JSObject.domString( String.valueOf( clazz.getCanonicalName() ) );
+        }
+
+        @Export
+        static DOMString canonicalName_Array() {
+            Object obj = new Object[0];
+            Class clazz = obj.getClass();
+            return JSObject.domString( String.valueOf( clazz.getCanonicalName() ) );
+        }
+
+        @Export
+        static DOMString canonicalName_InnerClass() {
+            Class clazz = TestClass.class;
+            return JSObject.domString( String.valueOf( clazz.getCanonicalName() ) );
+        }
+
+        /** a local class has no canonical name */
+        @Export
+        static DOMString canonicalName_LocalClass() {
+            class Foobar {}
+            Object obj = new Foobar();
+            Class clazz = obj.getClass();
+            return JSObject.domString( String.valueOf( clazz.getCanonicalName() ) );
+        }
+
+        @Export
+        static DOMString canonicalName_Primitive() {
+            Class<?> clazz = int.class;
+            return JSObject.domString( String.valueOf( clazz.getCanonicalName() ) );
         }
 
         @Export

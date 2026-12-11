@@ -441,13 +441,18 @@ class ReplacementForClass<T> {
         canonicalName = getName();
         int idx = canonicalName.indexOf( '$' );
         if( idx >= 0 ) {
-            idx++;
-            if( idx < canonicalName.length() ) {
-                char ch = canonicalName.charAt( idx );
-                if( '0' <= ch && ch <= '9' ) {
-                    return null;
+            int length = canonicalName.length();
+            do {
+                // an anonymous or local class at any nesting level has no canonical name
+                idx++;
+                if( idx < length ) {
+                    char ch = canonicalName.charAt( idx );
+                    if( '0' <= ch && ch <= '9' ) {
+                        return null;
+                    }
                 }
-            }
+                idx = canonicalName.indexOf( '$', idx );
+            } while( idx >= 0 );
             return canonicalName.replace( '$', '.' );
         }
         return canonicalName;
