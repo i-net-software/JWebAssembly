@@ -2,17 +2,16 @@
 
 [![Build with Java 8](https://github.com/i-net-software/JWebAssembly/actions/workflows/build8.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build8.yml)
 [![Build with Java 11](https://github.com/i-net-software/JWebAssembly/actions/workflows/build11.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build11.yml)
-[![Travis Build Status](https://api.travis-ci.com/i-net-software/JWebAssembly.svg)](https://app.travis-ci.com/github/i-net-software/JWebAssembly)
 [![License](https://img.shields.io/github/license/i-net-software/jwebassembly.svg)](https://github.com/i-net-software/jwebassembly/blob/master/LICENSE.txt)
 [![Coverage Status](https://coveralls.io/repos/github/i-net-software/JWebAssembly/badge.svg?branch=master)](https://coveralls.io/github/i-net-software/JWebAssembly?branch=master)
 [![Maven](https://img.shields.io/maven-central/v/de.inetsoftware/jwebassembly-compiler.svg)](https://mvnrepository.com/artifact/de.inetsoftware/jwebassembly-compiler)
 [![JitPack](https://jitpack.io/v/i-net-software/jwebassembly.svg)](https://jitpack.io/#i-net-software/jwebassembly/master-SNAPSHOT)
 
 
-JWebAssembly is a Java bytecode to [WebAssembly](http://webassembly.org/) compiler. It uses Java class files as input. That it can compile any language that compile to Java bytecode like Clojure, Groovy, JRuby, Jython, Kotlin and Scala.
+JWebAssembly is a Java bytecode to [WebAssembly](https://webassembly.org/) compiler. It uses Java class files as input. That means it can compile any language that compiles to Java bytecode, like Clojure, Groovy, JRuby, Jython, Kotlin and Scala.
 As output it generates the binary format (.wasm file) or the text format (.wat file). The target is to run Java natively in the browser with WebAssembly.
 
-The difference to similar projects is that not a complete VM with GC and memory management should be ported. It's more like a 1: 1 conversion. The generated WebAssembly code is similar in size to the original Java class files.
+The difference to similar projects is that not a complete VM with GC and memory management should be ported. It's more like a 1:1 conversion. The generated WebAssembly code is similar in size to the original Java class files.
 
 ## Contribution
 [Contributions](https://github.com/i-net-software/JWebAssembly/blob/master/CONTRIBUTING.md) are very welcome. This large project will not work without [contributions](https://github.com/i-net-software/JWebAssembly/blob/master/CONTRIBUTING.md).
@@ -21,9 +20,9 @@ The difference to similar projects is that not a complete VM with GC and memory 
 The [documentation](https://github.com/i-net-software/JWebAssembly/wiki) can be found in the [wiki](https://github.com/i-net-software/JWebAssembly/wiki).
 
 ## Roadmap
-The compiler is feature complete for milestone 1. There is a release candidate. Please test it and report bugs if the compiled code has the same behavior as Java.
+The compiler is feature complete for milestone 1. Please test it and report bugs if the compiled code does not have the same behavior as Java.
 
-Also the current browsers (Chrome, Edge, Firefox, Opera, ...) supports the [needed features](https://wasm-feature-detect.surma.technology/).
+The trunk version already implements large parts of milestone 3: WebAssembly GC and exception handling, which are part of the final WebAssembly 3.0 standard, as well as support for Java 11 bytecode.
 
 ### Version 1.0 (Milestone 1)
 
@@ -36,7 +35,7 @@ Also the current browsers (Chrome, Edge, Firefox, Opera, ...) supports the [need
 * [x] [Emulator](https://github.com/i-net-software/JWebAssembly/wiki/Debugging)
 * [x] Binary format file writer and Text format file writer
 * [x] Support for native methods [#2](https://github.com/i-net-software/JWebAssembly/issues/2)
-* [x] Memory Management - currently with a polyfill on JavaScript side
+* [x] Memory Management - with a polyfill on JavaScript side (default)
 * [x] invoke static method calls
 * [x] invoke instance method calls
 * [x] invoke interface method calls
@@ -55,45 +54,41 @@ Also the current browsers (Chrome, Edge, Firefox, Opera, ...) supports the [need
 #### Desired Features
 
 * [ ] Full featured [library for accessing the DOM](https://github.com/i-net-software/JWebAssembly-API/tree/master/src/de/inetsoftware/jwebassembly/web).
-* [ ] Embbedding of Resources (properties, images, etc.)
+* [ ] Embedding of Resources (properties, images, etc.)
 
 ### Version 3.0 (Milestone 3)
 
 #### Desired Features
 
-* [ ] Exception handling - required the next version of WebAssembly
-* [ ] Multiple threads - required the next version of WebAssembly
-* [ ] Memory Management with built-in GC without JavaScript polyfill
+* [x] Exception handling with WebAssembly 3.0 (`try_table`, `exnref`) - compiler property `wasm.use_eh`
+* [x] Memory Management with built-in WebAssembly GC without JavaScript polyfill - compiler property `wasm.use_gc`
+* [x] Java 11 bytecode (e.g. `StringConcatFactory`, `VarHandle`)
+* [ ] Multiple threads
 * [ ] Reflection
-* [ ] More optimize like tail calls, removing from asserts, inlining of functions, etc
+* [ ] More optimizations like tail calls, removing of asserts, inlining of functions, etc.
 
 #### Status of Required WebAssembly Features
 
-The following table shows the status of future WebAssembly features required by JWebAssembly in nightly builds in various implementations. These features are already used by the trunk version of JWebAssembly. If you want know the status of your current browser then look for [your browser support](https://wasm-feature-detect.surma.technology/).
+GC and exception handling are optional and must be enabled with a compiler property. All used features are part of the final WebAssembly standard (GC and exception handling since WebAssembly 3.0) and are supported by current browsers (Chrome, Edge, Firefox, Safari, Opera, ...) and Node.js without any flags. If you want to know the status of your current browser then look at the [feature status](https://webassembly.org/features/).
 
-| Feature                 | Importance | V8/Chrome | SpiderMonkey/FF | WABT   |
-| ----------------------- |----------- | --------- | --------------- | ------ |
-| [Garbage collection][7] | medium     | -         | [partly][11]    | -      |
-| [Exceptions][8]         | low        | partly    | -               | partly |
-| [Threads][9]            | low        | yes       | ?               | yes    |
-| [Tail call][10]         | very low   | yes       | ?               | yes    |
+| Feature                                    | Usage                     |
+| ------------------------------------------ | ------------------------- |
+| [Non-trapping float-to-int conversions][1] | always                    |
+| [Reference types][2]                       | always                    |
+| [Garbage collection][3]                    | with `wasm.use_gc=true`   |
+| [Exception handling][4]                    | with `wasm.use_eh=true`   |
 
-- For V8 it based on the [V8 - node.js integrations builds](https://ci.chromium.org/p/v8/builders/luci.v8.ci/V8%20Linux64%20-%20node.js%20integration).
-- For SpiderMonkey it based on the nightly build of [jsshell](https://archive.mozilla.org/pub/firefox/nightly/latest-mozilla-central/).
-- For WABT it based on [libwabt.js](https://github.com/WebAssembly/wabt/blob/master/demo/libwabt.js) via node module wabt@nightly.
+The tests run with Node.js, the nightly SpiderMonkey shell, [wabt.js](https://github.com/AssemblyScript/wabt.js/) and [wat2wasm](https://github.com/WebAssembly/wabt), each with and without GC.
 
-To use it also some flags and switches are currently needed.
-
-Importance: All with high marked features are required for a hello word sample. For a first version that can be used for production.
-
-Required Java Version
-----
-The JWebAssembly compiler requires Java SE 8 or higher. It is tested with OpenJDK 8 on [travis-ci.com](https://app.travis-ci.com/github/i-net-software/JWebAssembly).
+## Required Java Version
+The JWebAssembly compiler requires Java SE 8 or higher. It is tested with Java 8 and Java 11 on [GitHub Actions](https://github.com/i-net-software/JWebAssembly/actions).
 
 ## Usage
 
+The annotations and the DOM wrapper API are part of the separate library [JWebAssembly-API](https://github.com/i-net-software/JWebAssembly-API) (`de.inetsoftware:jwebassembly-api`).
+
 ### Exporting functions
-To export a Java function to make it accessible from JavaScript, you must add the annotation de.inetsoftware.jwebassembly.api.annotation.Export.
+To export a Java function to make it accessible from JavaScript, you must add the annotation `de.inetsoftware.jwebassembly.api.annotation.Export`.
 
 ```java
 import de.inetsoftware.jwebassembly.api.annotation.Export;
@@ -104,8 +99,8 @@ public static int add( int a, int b ) {
 }
 ```
 
-### importing functions
-To import a JavaScript function to make it accessible from Java, you must add the annotation de.inetsoftware.jwebassembly.api.annotation.Import.
+### Importing functions
+To import a JavaScript function to make it accessible from Java, you must add the annotation `de.inetsoftware.jwebassembly.api.annotation.Import`.
 The method can be declared native or can have a Java implementation which will be ignored on compiling.
 
 ```java
@@ -129,27 +124,32 @@ public static void main() {
 }
 ```
 
+### Compiler properties
+The output of the compiler can be controlled with properties via `JWebAssembly.setProperty( key, value )` or the Gradle plugin.
+
+| Property        | Default | Description |
+| --------------- | ------- | ----------- |
+| `DebugNames`    | false   | Add debug names to the output. |
+| `SourceMapBase` |         | Relative path between the final wasm file location and the source files for the source map, e.g. `../../src/main/java/`. |
+| `wasm.use_gc`   | false   | Use the GC instructions of WebAssembly (structs and arrays) instead of the GC of the JavaScript host. |
+| `wasm.use_eh`   | false   | Use the exception handling instructions of WebAssembly instead of an `unreachable` instruction. |
+| `IgnoreNative`  | false   | Replace all referenced native methods without a replacement in a library with a stub that throws an exception at runtime. |
+
 ### Java Limits
-If you use it in the browser then only things can work that also work in the browser sandbox. This means file access or sockets will never work. Another problem are native parts of the Java VM. If there are no replacements via pure Java or JavaScript import then it will not work. [Contributions](https://github.com/i-net-software/JWebAssembly/blob/master/CONTRIBUTING.md) are wellcome.
+If you use it in the browser then only things can work that also work in the browser sandbox. This means file access or sockets will never work. Another problem are native parts of the Java VM. If there are no replacements via pure Java or JavaScript import then it will not work. [Contributions](https://github.com/i-net-software/JWebAssembly/blob/master/CONTRIBUTING.md) are welcome.
 
 ### Alternatives
 * [TeaVM](https://github.com/konsoletyper/teavm)
-* [CheerpJ](https://www.leaningtech.com/pages/cheerpj.html)
+* [CheerpJ](https://leaningtech.com/cheerpj/)
+* [J2CL / J2Wasm](https://github.com/google/j2cl)
 
 ## For Tool Developer
 
-If you want to develop some tools like plugins for a build system or an IDE, then you need
-* to include the full contents of the packages [de.inetsoftware.jwebassembly](https://github.com/i-net-software/JWebAssembly/tree/master/src/de/inetsoftware/jwebassembly) and [de.inetsoftware.classparser](https://github.com/i-net-software/JWebAssembly/tree/master/src/de/inetsoftware/classparser) and its subpackages.
-* Create an instance of [de.inetsoftware.jwebassembly.JWebAssembly](https://github.com/i-net-software/JWebAssembly/blob/master/src/de/inetsoftware/jwebassembly/JWebAssembly.java) class and use its API.
+If you want to develop some tools like plugins for a build system or an IDE, then you need to
+* include the full contents of the packages [de.inetsoftware.jwebassembly](https://github.com/i-net-software/JWebAssembly/tree/master/src/de/inetsoftware/jwebassembly) and [de.inetsoftware.classparser](https://github.com/i-net-software/JWebAssembly/tree/master/src/de/inetsoftware/classparser) and its subpackages.
+* create an instance of [de.inetsoftware.jwebassembly.JWebAssembly](https://github.com/i-net-software/JWebAssembly/blob/master/src/de/inetsoftware/jwebassembly/JWebAssembly.java) class and use its API.
 
-[1]: https://github.com/WebAssembly/mutable-global
-[2]: https://github.com/WebAssembly/nontrapping-float-to-int-conversions
-[3]: https://github.com/WebAssembly/sign-extension-ops
-[4]: https://github.com/WebAssembly/reference-types
-[5]: https://github.com/WebAssembly/JS-BigInt-integration
-[6]: https://github.com/WebAssembly/multi-value
-[7]: https://github.com/webassembly/gc
-[8]: https://github.com/WebAssembly/exception-handling
-[9]: https://github.com/WebAssembly/threads
-[10]: https://github.com/webassembly/tail-call
-[11]: https://github.com/lars-t-hansen/moz-gc-experiments
+[1]: https://github.com/WebAssembly/nontrapping-float-to-int-conversions
+[2]: https://github.com/WebAssembly/reference-types
+[3]: https://github.com/WebAssembly/gc
+[4]: https://github.com/WebAssembly/exception-handling
