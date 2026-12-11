@@ -2,7 +2,6 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'signing'
-    id 'com.github.kt3k.coveralls' version '2.12.2' // Coverage
 }
 
 def majorJavaVersion = JavaVersion.current().getMajorVersion() as int
@@ -112,13 +111,11 @@ test {
 apply plugin: 'jacoco'
 
 jacocoTestReport {
-    tasks.coveralls.dependsOn it
     reports {
-        xml.required = true  // coveralls plugin depends on xml format report
+        xml.required = true  // the Coveralls GitHub Action reads the XML report
         html.required = true
     }
 }
-check.dependsOn tasks.coveralls
 
 
 /****************************************

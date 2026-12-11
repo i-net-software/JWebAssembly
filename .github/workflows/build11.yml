@@ -25,7 +25,15 @@ jobs:
         gradle-version: '8.14.9'
 
     - name: Build with Gradle
-      run: gradle build --stacktrace
+      run: gradle build jacocoTestReport --stacktrace
+
+    - name: Upload Coverage to Coveralls
+      uses: coverallsapp/github-action@v2
+      with:
+        file: build/reports/jacoco/test/jacocoTestReport.xml
+        format: jacoco
+        base-path: src
+        fail-on-error: false
 
     - name: Publish JUnit Test Report
       uses: mikepenz/action-junit-report@v6
