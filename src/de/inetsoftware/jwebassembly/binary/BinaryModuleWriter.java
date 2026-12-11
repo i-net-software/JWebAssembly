@@ -399,6 +399,7 @@ public class BinaryModuleWriter extends ModuleWriter implements InstructionOpcod
         WasmOutputStream localNames = new WasmOutputStream( options );
         writeDebugLocalNames( imports.entrySet(), localNames );
         writeDebugLocalNames( functions.entrySet(), localNames );
+        localNames.writeTo( section );
         stream.writeVaruint32( section.size() );
         section.writeTo( stream );
  
