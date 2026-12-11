@@ -19,6 +19,8 @@ The difference to similar projects is that not a complete VM with GC and memory 
 ## Documentation
 The [documentation](https://github.com/i-net-software/JWebAssembly/wiki) can be found in the [wiki](https://github.com/i-net-software/JWebAssembly/wiki).
 
+For a current Gradle setup and common `wasm` task options, see [Build with Gradle](docs/gradle.md).
+
 ## Roadmap
 The compiler is feature complete for milestone 1. Please test it and report bugs if the compiled code does not have the same behavior as Java.
 
