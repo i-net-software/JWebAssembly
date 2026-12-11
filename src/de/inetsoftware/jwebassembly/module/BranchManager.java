@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 
@@ -90,6 +91,12 @@ class BranchManager {
 
     private final ArrayList<BreakBlock>         breakOperations = new ArrayList<>();
 
+    /**
+     * BR and BR_IF instructions that {@link #convertToLoop} has added directly to the instructions. Their deep is relative to
+     * the BLOCK and LOOP node of the loop. As long as the loop is not in the tree, there is a value with its loop.
+     */
+    private final IdentityHashMap<WasmInstruction, ParsedBlock> pendingLoopBreaks = new IdentityHashMap<>();
+
     private BlockType                           conditionType;
 
     private BlockType                           tryTableType;
@@ -121,6 +128,7 @@ class BranchManager {
         root.clear();
         loops.clear();
         breakOperations.clear();
+        pendingLoopBreaks.clear();
         root.endPos = code.getCodeSize();
         exceptionTable = code.getExceptionTable();
     }
@@ -448,7 +456,7 @@ class BranchManager {
                         break;
                     }
                     if( codePos >= nextPosition ) {
-                        instructions.add( i, new WasmBlockInstruction( WasmBlockOperator.BR_IF, 1, nextPosition, gotoBlock.lineNumber  ) );
+                        addLoopBreak( i, new WasmBlockInstruction( WasmBlockOperator.BR_IF, 1, nextPosition, gotoBlock.lineNumber  ), gotoBlock );
                         break;
                     }
                 }
@@ -481,8 +489,23 @@ class BranchManager {
         gotoBlock.op = JavaBlockOperator.LOOP;
         gotoBlock.nextPosition = conditionStart; // Jump position for Continue
         gotoBlock.endPosition = conditionEnd;
-        instructions.add( i, new WasmBlockInstruction( WasmBlockOperator.BR, 0, conditionStart, gotoBlock.lineNumber ) );
-        instructions.add( conditionIdx++, new WasmBlockInstruction( WasmBlockOperator.BR_IF, 1, conditionNew, gotoBlock.lineNumber  ) );
+        addLoopBreak( i, new WasmBlockInstruction( WasmBlockOperator.BR, 0, conditionStart, gotoBlock.lineNumber ), gotoBlock );
+        addLoopBreak( conditionIdx++, new WasmBlockInstruction( WasmBlockOperator.BR_IF, 1, conditionNew, gotoBlock.lineNumber  ), gotoBlock );
+    }
+
+    /**
+     * Add a BR or BR_IF instruction of a loop to the instructions before the loop is in the tree.
+     *
+     * @param idx
+     *            the index in the instructions list
+     * @param instr
+     *            the break instruction with a deep relative to the BLOCK and LOOP of the loop
+     * @param loop
+     *            the loop
+     */
+    private void addLoopBreak( int idx, WasmBlockInstruction instr, ParsedBlock loop ) {
+        instructions.add( idx, instr );
+        pendingLoopBreaks.put( instr, loop );
     }
 
     /**
@@ -1093,6 +1116,11 @@ class BranchManager {
             if( op != WasmBlockOperator.BR && op != WasmBlockOperator.BR_IF ) {
                 continue; // the BR_IF and BR of a lookupswitch
             }
+            if( pendingLoopBreaks.containsKey( instr ) ) {
+                // The BLOCK and LOOP of this break are not in the tree yet. They will be added later inside the new node
+                // because blocks can't overlap. The break targets its own loop, which is inside the new node.
+                continue;
+            }
             Integer data = (Integer)blockInstr.getData();
             // count the blocks between the new block and the instruction
             int blockCount = 0;
@@ -1217,6 +1245,8 @@ class BranchManager {
         parent.add( blockNode );
         BranchNode loopNode = new BranchNode( loopBlock.startPosition, loopBlock.endPosition, WasmBlockOperator.LOOP, WasmBlockOperator.END );
         blockNode.add( loopNode );
+        // now the breaks of convertToLoop() are inside of the tree nodes, patchBrDeep() can count the deep
+        pendingLoopBreaks.values().removeIf( block -> block == loopBlock );
 
         calculateSubOperations( loopNode, parsedOperations );
         // add the "br 0" as last child to receive the right order
