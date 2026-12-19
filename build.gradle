@@ -2,18 +2,21 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'signing'
+    id 'io.github.gradle-nexus.publish-plugin' version '2.0.0'
 }
 
 def majorJavaVersion = JavaVersion.current().getMajorVersion() as int
 java {
     sourceCompatibility = majorJavaVersion < 11 ? JavaVersion.VERSION_1_8 : JavaVersion.VERSION_11
+    withSourcesJar()
+    withJavadocJar()
 }
 
 group = 'de.inetsoftware'
 base {
     archivesName = 'jwebassembly-compiler'
 }
-version = '0.4'
+version = '0.5'
 
 repositories {
     mavenCentral()
@@ -29,10 +32,10 @@ dependencies {
     testImplementation 'com.google.code.findbugs:jsr305:3.0.1'
     //testCompile 'de.inetsoftware:jwebassembly-api:+'
     testImplementation 'com.github.i-net-software:JWebAssembly-API:master-SNAPSHOT'
-    testImplementation 'junit:junit:+'
-    testImplementation 'org.mockito:mockito-core:4.+'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:4.11.0'
     testImplementation 'org.apache.commons:commons-compress:1.2'
-    testImplementation 'com.google.code.gson:gson:+'
+    testImplementation 'com.google.code.gson:gson:2.15.0'
 }
 
 sourceSets {
@@ -59,6 +62,9 @@ sourceSets {
 
 compileJava.options.encoding = 'UTF-8'
 compileJava.options.compilerArgs += ['-Xlint:all', '-Xlint:-serial', '-Xlint:-fallthrough']
+if( majorJavaVersion >= 11 ) {
+    compileJava.options.release = 8 // the compiler runs on Java 8, only the tests needs Java 11
+}
 compileTestJava.options.encoding = 'UTF-8'
 javadoc.options.encoding = 'UTF-8'
 
@@ -73,24 +79,9 @@ jar {
     }
 }
 
-task sourcesJar(type: Jar, dependsOn: classes) {
-    archiveClassifier = 'sources'
-    from sourceSets.main.java
-}
-
-task javadocJar(type: Jar, dependsOn: javadoc) {
-    archiveClassifier = 'javadoc'
-    from javadoc
-}
-
-build {
-    dependsOn sourcesJar
-    dependsOn javadocJar
-}
-
-artifacts {
-    archives sourcesJar
-    archives javadocJar
+sourcesJar {
+    // the source folder is also the resource folder
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 test {
@@ -125,8 +116,6 @@ publishing {
     publications {
         JWebAssembly(MavenPublication) {
             from components.java
-            artifact sourcesJar
-            artifact javadocJar
             artifactId = base.archivesName.get()
             pom {
                 name = 'JWebAssembly-Compiler'
@@ -155,17 +144,6 @@ publishing {
             }
         }
     }
-    repositories {
-        maven {
-            url = 'https://oss.sonatype.org/service/local/staging/deploy/maven2'
-            if (project.hasProperty("ossrhUsername") ) {
-                credentials {
-                    username = ossrhUsername
-                    password = ossrhPassword
-                }
-            }
-        }
-    }
 }
 
 signing {
@@ -174,5 +152,16 @@ signing {
 
         // does not create sha256 and sha512 checksums
         System.setProperty('org.gradle.internal.publish.checksums.insecure', 'true' )
+    }
+}
+
+nexusPublishing {
+    repositories {
+        sonatype {
+            nexusUrl = uri( 'https://ossrh-staging-api.central.sonatype.com/service/local/' )
+            snapshotRepositoryUrl = uri( 'https://central.sonatype.com/repository/maven-snapshots/' )
+            username = project.findProperty( 'ossrhUsername' ) ?: ''
+            password = project.findProperty( 'ossrhPassword' ) ?: ''
+        }
     }
 }
