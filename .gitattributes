@@ -6,3 +6,6 @@
 
 *.java text eol=lf
 *.java diff=java
+
+# class files of the Eclipse compiler for tests
+*.ecj binary
