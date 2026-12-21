@@ -18,6 +18,8 @@ package de.inetsoftware.classparser;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Bootstrap for {@code java.lang.invoke.LambdaMetafactory}.
@@ -48,6 +50,17 @@ public class LambdaMetaFactoryBootstrap extends BootstrapMethod {
     private final String      instantiatedMethodType;
 
     /**
+     * Additional interfaces of the lambda object from altMetafactory.
+     */
+    private final List<String> markerInterfaces;
+
+    /** altMetafactory flag: the lambda object is serializable */
+    private static final int  FLAG_SERIALIZABLE = 1;
+
+    /** altMetafactory flag: additional marker interfaces follow */
+    private static final int  FLAG_MARKERS      = 2;
+
+    /**
      * Create an instance.
      */
     LambdaMetaFactoryBootstrap( DataInputStream input, ConstantPool constantPool, ConstantMethodRef factoryMethod ) throws IOException {
@@ -60,12 +73,36 @@ public class LambdaMetaFactoryBootstrap extends BootstrapMethod {
         implMethodKind = constantPool.getReferenceKind( implMethodIdx );
         instantiatedMethodType = (String)constantPool.get( input.readUnsignedShort() );
 
-        // skip extra parameters
-        // argCount is 5 if the method is LambdaMetafactory.altMetafactory
-        // occur if the Lambda type has 2 types compound with "&" like in java.time.chrono.AbstractChronology
-        for( int i = 3; i < argCount; i++ ) {
-            constantPool.get( input.readUnsignedShort() );
+        // the extra parameters of LambdaMetafactory.altMetafactory: flags, marker interfaces and bridges
+        // occur for example if the Lambda type has 2 types compound with "&" like in java.time.chrono.AbstractChronology
+        Object[] extra = new Object[argCount - 3];
+        for( int i = 0; i < extra.length; i++ ) {
+            extra[i] = constantPool.get( input.readUnsignedShort() );
         }
+        List<String> markers = new ArrayList<>();
+        int idx = 0;
+        int flags = idx < extra.length && extra[idx] instanceof Integer ? (Integer)extra[idx++] : 0;
+        if( (flags & FLAG_SERIALIZABLE) != 0 ) {
+            markers.add( "java/io/Serializable" );
+        }
+        if( (flags & FLAG_MARKERS) != 0 && idx < extra.length ) {
+            int count = (Integer)extra[idx++];
+            for( int i = 0; i < count; i++ ) {
+                markers.add( ((ConstantClass)extra[idx++]).getName() );
+            }
+        }
+        markerInterfaces = markers;
+        // the bridges (FLAG_BRIDGES) are not needed, every signature of the functional method calls the lambda method
+    }
+
+    /**
+     * The additional interfaces of the lambda object from LambdaMetafactory.altMetafactory, for example of an
+     * intersection type like {@code (Runnable & Serializable)}.
+     *
+     * @return the class names of the interfaces, can be empty
+     */
+    public List<String> getMarkerInterfaces() {
+        return markerInterfaces;
     }
 
     /**

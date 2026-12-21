@@ -374,6 +374,31 @@ public class TextModuleWriter extends ModuleWriter {
         return name.replace( '[', '/' ).replace( ";", "" );
     }
 
+    /**
+     * Replace all characters that are not valid in an ID of the text format with an underscore. For example the
+     * Eclipse compiler names the parameters of synthetic methods like " arg0".
+     * https://webassembly.github.io/spec/core/text/values.html#text-id
+     *
+     * @param name
+     *            the name, for example of a parameter
+     * @return the valid ID without the leading $
+     */
+    @Nonnull
+    private static String normalizeId( String name ) {
+        StringBuilder builder = null;
+        for( int i = 0; i < name.length(); i++ ) {
+            char ch = name.charAt( i );
+            boolean valid = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || "!#$%&'*+-./:<=>?@\\^_`|~".indexOf( ch ) >= 0;
+            if( !valid && builder == null ) {
+                builder = new StringBuilder( name );
+            }
+            if( !valid ) {
+                builder.setCharAt( i, '_' );
+            }
+        }
+        return builder == null ? name : builder.toString();
+    }
+
     @Nonnull
     private String normalizeName( StructType type ) {
         switch( type.getKind() ) {
@@ -490,6 +515,7 @@ public class TextModuleWriter extends ModuleWriter {
         output.append( '(' ).append( kind );
         if( options.debugNames() ) {
             if( name != null ) {
+                name = normalizeId( name );
                 output.append( " $" ).append( name );
             }
             if( kind != "result" ) {

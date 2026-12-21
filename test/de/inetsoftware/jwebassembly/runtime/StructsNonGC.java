@@ -16,10 +16,12 @@
 package de.inetsoftware.jwebassembly.runtime;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.DoubleUnaryOperator;
@@ -91,6 +93,9 @@ public class StructsNonGC extends AbstractBaseTest {
             addParam( list, script, "methodRefInterface" );
             addParam( list, script, "methodRefConstructor" );
             addParam( list, script, "methodRefWidening" );
+            addParam( list, script, "methodRefVarargs" );
+            addParam( list, script, "lambdaMarkerInterface" );
+            addParam( list, script, "lambdaBridge" );
             addParam( list, script, "simpleName_Object" );
             addParam( list, script, "simpleName_Anonymous" );
             addParam( list, script, "simpleName_Array" );
@@ -504,6 +509,30 @@ public class StructsNonGC extends AbstractBaseTest {
             return 42;
         }
 
+        /** Method reference to a varargs method, javac creates a synthetic lambda method for the varargs array */
+        @Export
+        static int methodRefVarargs() {
+            Function<Integer, List<Integer>> one = Arrays::asList;
+            BiFunction<Integer, Integer, List<Integer>> two = Arrays::asList;
+            return one.apply( 5 ).size() * 10 + two.apply( 6, 7 ).size() + two.apply( 6, 7 ).get( 1 ) * 100;
+        }
+
+        /** Lambda of an intersection type, created with altMetafactory and FLAG_MARKERS */
+        @Export
+        static int lambdaMarkerInterface() {
+            IntSupplier supplier = (IntSupplier & LambdaMarker)() -> 3;
+            Object obj = supplier;
+            return supplier.getAsInt() * 10 + (obj instanceof LambdaMarker ? 1 : 0);
+        }
+
+        /** The functional method overrides a method with a more general signature, altMetafactory with FLAG_BRIDGES */
+        @Export
+        static int lambdaBridge() {
+            StringSupplier strings = () -> "abc";
+            ObjectSupplier objects = strings;
+            return strings.get().length() * 10 + ((String)objects.get()).length();
+        }
+
         @Export
         static boolean isPrimitive_int() {
             return int.class.isPrimitive();
@@ -578,5 +607,19 @@ public class StructsNonGC extends AbstractBaseTest {
         int abstractBar() {
             return 3;
         }
+    }
+
+    /** a marker interface for a lambda of an intersection type */
+    interface LambdaMarker {
+    }
+
+    interface ObjectSupplier {
+        Object get();
+    }
+
+    /** overrides the functional method with a more specific return type, the lambda needs a bridge */
+    interface StringSupplier extends ObjectSupplier {
+        @Override
+        String get();
     }
 }

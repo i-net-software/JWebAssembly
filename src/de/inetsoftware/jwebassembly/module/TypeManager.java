@@ -879,10 +879,12 @@ public class TypeManager {
     /**
      * Create the FunctionName for the CAST operation and mark it as used. The function has 2 parameters (THIS,
      * classIndex) and returns this if the type match else it throw an exception.
-     * 
+     *
+     * @param useEH
+     *            true, if exception handling is enabled. Without it a failed cast traps.
      * @return the name
      */
-    WatCodeSyntheticFunctionName createCast() {
+    WatCodeSyntheticFunctionName createCast( boolean useEH ) {
         return new WatCodeSyntheticFunctionName( //
                         "cast", "local.get 0 " // THIS
                                         + "ref.is_null if local.get 0 return end " // NULL check
@@ -893,7 +895,8 @@ public class TypeManager {
                                         + "  local.get 0 " // THIS
                                         + "  return " //
                                         + "end " //
-                                        + "unreachable " // TODO throw a ClassCastException if exception handling is supported
+                                        + (useEH ? "local.get 0 local.get 1 call $java/lang/Class.classCastException(Ljava/lang/Object;I)V " : "") // throw a ClassCastException
+                                        + "unreachable " //
                         , valueOf( "java/lang/Object" ), ValueType.i32, null, valueOf( "java/lang/Object" ) );
     }
 
@@ -1295,6 +1298,18 @@ public class TypeManager {
             instanceOFs.add( interfaceType );
             listInterfaceTypes( classFileLoader.getClassFile( interfaceType.name ), types, classFileLoader, interfaceTypes, interfaceNames );
 
+            // the additional interfaces from LambdaMetafactory.altMetafactory, for example of an intersection type
+            for( String marker : lambda.getMarkerInterfaces() ) {
+                if( interfaceNames.add( marker ) ) {
+                    StructType type = types.structTypes.get( marker );
+                    if( type != null ) {
+                        interfaceTypes.add( type );
+                        instanceOFs.add( type );
+                    }
+                    listInterfaceTypes( classFileLoader.getClassFile( marker ), types, classFileLoader, interfaceTypes, interfaceNames );
+                }
+            }
+
             for( StructType type : interfaceTypes ) {
                 ClassFile interClassFile = classFileLoader.getClassFile( type.name );
                 List<FunctionName> iMethods = null;
@@ -1670,6 +1685,8 @@ public class TypeManager {
 
         private String                      interfaceMethodName;
 
+        private List<String>                markerInterfaces;
+
         /**
          * Create a lambda type
          * 
@@ -1698,6 +1715,7 @@ public class TypeManager {
             }
             this.interfaceType = interfaceType;
             this.interfaceMethodName = interfaceMethodName;
+            this.markerInterfaces = method.getMarkerInterfaces();
 
             methodName = new SyntheticFunctionName( name, interfaceMethodName, method.getSamMethodType() ) {
                 @Override
@@ -1797,11 +1815,9 @@ public class TypeManager {
                 // without Java code every parameter use one slot, also long and double
                 codebuilder.addLoadStoreInstruction( samParam, true, i + 1, 0, lineNumber );
                 int implIdx = captured + i;
-                if( implIdx > 0 || !hasReceiver ) {
-                    // the receiver needs no cast, THIS of an instance method is declared as Object
-                    String fromDescriptor = i < instDescriptors.size() ? instDescriptors.get( i ) : samDescriptors.get( i );
-                    adaptValue( codebuilder, samParam, fromDescriptor, implParams.get( implIdx ), implDescriptors.get( implIdx ), lineNumber );
-                }
+                // also the receiver must be checked, for example String::length as Function<Object,Integer>
+                String fromDescriptor = i < instDescriptors.size() ? instDescriptors.get( i ) : samDescriptors.get( i );
+                adaptValue( codebuilder, samParam, fromDescriptor, implParams.get( implIdx ), implDescriptors.get( implIdx ), lineNumber );
             }
 
             // call the implementation method
@@ -1865,15 +1881,17 @@ public class TypeManager {
             boolean fromRef = from.isRefType();
             boolean toRef = to.isRefType();
             if( fromRef && toRef ) {
-                if( to instanceof StructType ) {
-                    switch( ((StructType)to).getKind() ) {
+                if( to instanceof StructType && from != to && !from.isSubTypeOf( to ) ) {
+                    StructType toType = (StructType)to;
+                    switch( toType.getKind() ) {
                         case normal:
                         case array:
-                        case array_native:
-                            codebuilder.addCastToType( to, 0, lineNumber );
+                        case Interface:
+                            // a Java cast with ClassCastException like the LambdaMetafactory
+                            codebuilder.addStructInstruction( StructOperator.CAST, toType.getName(), null, 0, lineNumber );
                             break;
                         default:
-                            // interfaces and JavaScript values have no own WebAssembly type
+                            // JavaScript values have no vtable
                     }
                 }
             } else if( fromRef ) {
@@ -2125,6 +2143,16 @@ public class TypeManager {
          */
         StructType getInterfaceType() {
             return interfaceType;
+        }
+
+        /**
+         * The additional interfaces from LambdaMetafactory.altMetafactory.
+         *
+         * @return the class names, can be empty
+         */
+        @Nonnull
+        List<String> getMarkerInterfaces() {
+            return markerInterfaces;
         }
 
         /**

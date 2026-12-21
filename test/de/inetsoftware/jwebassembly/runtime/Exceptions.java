@@ -17,6 +17,7 @@ package de.inetsoftware.jwebassembly.runtime;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.function.Function;
 
 import org.junit.ClassRule;
 import org.junit.Test;
@@ -68,6 +69,8 @@ public class Exceptions extends AbstractBaseTest {
             addParam( list, script, "breakFromTry" );
             addParam( list, script, "breakFromTryWithException" );
             addParam( list, script, "parseNumericZone" );
+            addParam( list, script, "classCast" );
+            addParam( list, script, "classCastInLambda" );
             if( script.useGC != null ) {
                 // without GC the JavaScript import clones any object
                 addParam( list, script, "cloneNotSupported" );
@@ -543,6 +546,34 @@ public class Exceptions extends AbstractBaseTest {
                 msg = ex.getMessage();
             }
             return JSObject.domString( msg );
+        }
+
+        /**
+         * A cast of an object with a wrong type.
+         */
+        @Export
+        static int classCast() {
+            Object obj = Integer.valueOf( 42 );
+            try {
+                return ((String)obj).length();
+            } catch( ClassCastException ex ) {
+                return 13;
+            }
+        }
+
+        /**
+         * The lambda casts the parameter to the parameter type of the implementation method.
+         */
+        @SuppressWarnings( { "rawtypes", "unchecked" } )
+        @Export
+        static int classCastInLambda() {
+            Function<String, Integer> length = String::length;
+            Function raw = length;
+            try {
+                return (Integer)raw.apply( Integer.valueOf( 42 ) );
+            } catch( ClassCastException ex ) {
+                return 13;
+            }
         }
 
         static class NotCloneable {

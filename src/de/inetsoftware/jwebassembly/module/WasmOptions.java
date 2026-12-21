@@ -1,5 +1,5 @@
 /*
- * Copyright 2017 - 2021 Volker Berlin (i-net software)
+ * Copyright 2017 - 2026 Volker Berlin (i-net software)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -209,7 +209,7 @@ public class WasmOptions {
     SyntheticFunctionName getCast() {
         SyntheticFunctionName name = cast;
         if( name == null ) {
-            cast = name = types.createCast();
+            cast = name = types.createCast( useEH );
             functions.markAsNeeded( name, !name.istStatic() );
             getInstanceOf();
         }

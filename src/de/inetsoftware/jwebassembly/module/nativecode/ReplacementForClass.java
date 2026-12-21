@@ -98,6 +98,20 @@ class ReplacementForClass<T> {
     private static native ReplacementForClass<?> getClassObject( Object obj );
 
     /**
+     * Throw the exception of a failed Java cast. It is called from the synthetic cast function if exception handling is
+     * enabled.
+     *
+     * @param obj
+     *            the object, not null
+     * @param classIdx
+     *            the id/index of the target class
+     * @see TypeManager#createCast(boolean)
+     */
+    private static void classCastException( Object obj, int classIdx ) {
+        throw new ClassCastException( obj.getClass().getName() + " cannot be cast to " + classConstant( classIdx ).getName() );
+    }
+
+    /**
      * WASM code
      * <p>
      * Get a constant Class from the table.
