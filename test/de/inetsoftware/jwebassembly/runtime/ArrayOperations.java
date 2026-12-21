@@ -62,6 +62,9 @@ public class ArrayOperations extends AbstractBaseTest {
             addParam( list, script, "loopObject" );
             addParam( list, script, "copyBack2Front" );
             addParam( list, script, "copyFront2Back" );
+            addParam( list, script, "arraycopyCharAsObject" );
+            addParam( list, script, "arraycopyTernary" );
+            addParam( list, script, "arraycopyFooToObject" );
             addParam( list, script, "dup2" );
             addParam( list, script, "dup2FromStack" );
             addParam( list, script, "dup_x2" );
@@ -256,6 +259,72 @@ public class ArrayOperations extends AbstractBaseTest {
             CRC32 crc = new CRC32();
             crc.update( a );
             return crc.getValue();
+        }
+
+        /**
+         * The arrays are only known as Object. The array type must be detected at runtime.
+         */
+        @Export
+        static int arraycopyCharAsObject() {
+            Object src = new char[] { 'a', 'b', 'c', 'd' };
+            Object dest = new char[5];
+            System.arraycopy( src, 1, dest, 2, 3 );
+            int result = 0;
+            for( char ch : (char[])dest ) {
+                result = result * 31 + ch;
+            }
+            return result;
+        }
+
+        /**
+         * The arrays come from a ternary with different array types.
+         */
+        @Export
+        static int arraycopyTernary() {
+            int result = 0;
+            for( int i = 0; i < 2; i++ ) {
+                Object src = i == 0 ? new int[] { 1, 2, 3 } : new long[] { 4, 5, 6 };
+                Object dest = i == 0 ? new int[4] : new long[4];
+                System.arraycopy( src, 0, dest, 1, 3 );
+                if( dest instanceof int[] ) {
+                    for( int v : (int[])dest ) {
+                        result = result * 31 + v;
+                    }
+                } else {
+                    for( long v : (long[])dest ) {
+                        result = result * 31 + (int)v;
+                    }
+                }
+            }
+            return result;
+        }
+
+        /**
+         * Copy from an array of a class type to an Object array and back.
+         */
+        @Export
+        static int arraycopyFooToObject() {
+            Foo[] src = { new Foo( 1 ), new Foo( 2 ), new Foo( 3 ) };
+            Object[] objects = new Object[4];
+            System.arraycopy( src, 0, objects, 1, 3 );
+            Foo[] dest = new Foo[2];
+            System.arraycopy( objects, 2, dest, 0, 2 );
+            int result = objects[0] == null ? 1 : 0;
+            for( int i = 1; i < objects.length; i++ ) {
+                result = result * 31 + ((Foo)objects[i]).value;
+            }
+            for( Foo foo : dest ) {
+                result = result * 31 + foo.value;
+            }
+            return result;
+        }
+
+        static class Foo {
+            final int value;
+
+            Foo( int value ) {
+                this.value = value;
+            }
         }
 
         @Export
