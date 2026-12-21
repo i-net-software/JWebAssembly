@@ -23,8 +23,7 @@ import javax.annotation.Nonnull;
 
 import de.inetsoftware.jwebassembly.module.TypeManager.StructType;
 import de.inetsoftware.jwebassembly.wasm.AnyType;
-import de.inetsoftware.jwebassembly.wasm.ArrayOperator;
-import de.inetsoftware.jwebassembly.wasm.ArrayType;
+import de.inetsoftware.jwebassembly.wasm.MemoryOperator;
 import de.inetsoftware.jwebassembly.wasm.NamedStorageType;
 import de.inetsoftware.jwebassembly.wasm.NumericOperator;
 import de.inetsoftware.jwebassembly.wasm.StructOperator;
@@ -33,22 +32,26 @@ import de.inetsoftware.jwebassembly.wasm.WasmBlockOperator;
 import de.inetsoftware.jwebassembly.watparser.WatParser;
 
 /**
- * Implementation of java.lang.Object.clone() with GC. JavaScript can not read or create a WebAssembly GC struct. The
- * clone must have the exact struct type of the original else a later cast fails. That the code compares the vtable of
- * THIS with the vtable of every array type and every class that implements java.lang.Cloneable. The code is created
- * after the scan phase if all types, fields and vtables are known.
- * <ul>
- * <li>Array: a new native array with array.copy of the elements (shallow copy)
- * <li>Cloneable class: struct.new with all fields (shallow copy)
- * <li>Any other type: unreachable, Java would throw a CloneNotSupportedException
- * </ul>
- * The hash code of the clone is 0, it is a new identity.
+ * Implementation of the placeholder ReplacementForObject.cloneGC(Object) which is used from java.lang.Object.clone()
+ * with GC. JavaScript can not read or create a WebAssembly GC struct. The clone must have the exact struct type of the
+ * original else a later cast fails. Every array type and every non abstract class that implements java.lang.Cloneable
+ * has its own copy function ({@link CloneTypeFunctionName}). Its function index is saved in the type description
+ * (TYPE_DESCRIPTION_CLONE_FUNCTION) and is called with call_indirect.
+ * <p>
+ * If the type has no copy function (index -1) then null is returned and the caller throws a
+ * CloneNotSupportedException.
  *
  * @author Volker Berlin
  */
 class CloneFunctionName extends SyntheticFunctionName {
 
-    static final String         SIGNATURE_NAME = "java/lang/Object.clone()Ljava/lang/Object;";
+    /** the class of the placeholder and of the synthetic copy functions */
+    static final String         CLASS_NAME     = "de/inetsoftware/jwebassembly/module/nativecode/ReplacementForObject";
+
+    /** the signature of the placeholder and of all copy functions */
+    static final String         SIGNATURE      = "(Ljava/lang/Object;)Ljava/lang/Object;";
+
+    static final String         SIGNATURE_NAME = CLASS_NAME + ".cloneGC" + SIGNATURE;
 
     @Nonnull
     private final TypeManager types;
@@ -60,7 +63,7 @@ class CloneFunctionName extends SyntheticFunctionName {
      *            the type manager
      */
     CloneFunctionName( @Nonnull TypeManager types ) {
-        super( "java/lang/Object", "clone", "()Ljava/lang/Object;" );
+        super( CLASS_NAME, "cloneGC", SIGNATURE );
         this.types = types;
     }
 
@@ -73,11 +76,23 @@ class CloneFunctionName extends SyntheticFunctionName {
     }
 
     /**
-     * {@inheritDoc}
+     * If a copy function is needed for the type.
+     *
+     * @param types
+     *            the type manager
+     * @param type
+     *            the type
+     * @return true, for arrays and non abstract classes that implement Cloneable
      */
-    @Override
-    protected boolean istStatic() {
-        return false;
+    static boolean needCopyFunction( @Nonnull TypeManager types, @Nonnull StructType type ) {
+        switch( type.getKind() ) {
+            case array:
+                return true;
+            case normal:
+                return types.isCloneable( type );
+            default:
+                return false;
+        }
     }
 
     /**
@@ -88,7 +103,7 @@ class CloneFunctionName extends SyntheticFunctionName {
         WasmCodeBuilder codeBuilder = watParser;
         StructType objectType = types.valueOf( "java/lang/Object" );
         List<AnyType> sig = new ArrayList<>();
-        sig.add( objectType ); // THIS
+        sig.add( objectType ); // the object to clone
         sig.add( null );
         sig.add( objectType ); // return value
         watParser.reset( null, null, sig.iterator() );
@@ -101,139 +116,29 @@ class CloneFunctionName extends SyntheticFunctionName {
 
         NamedStorageType vtableField = findField( objectType, TypeManager.FIELD_VTABLE );
         List<WasmInstruction> instructions = codeBuilder.getInstructions();
-        int pos = 0;
-        for( StructType type : types.getStructTypes() ) {
-            boolean isArray;
-            switch( type.getKind() ) {
-                case array:
-                    isArray = true;
-                    break;
-                case normal:
-                    if( !types.isCloneable( type ) ) {
-                        continue;
-                    }
-                    isArray = false;
-                    break;
-                default:
-                    continue;
-            }
-            pos += 10;
-            int vtable = type.getVTable();
+        int funcIdx = codeBuilder.getTempVariable( ValueType.i32, 0, 1 );
 
-            // if( this.vtable == vtable ) {
-            codeBuilder.addLoadStoreInstruction( objectType, true, 0, pos, -1 );
-            instructions.add( new WasmStructInstruction( StructOperator.GET, objectType, vtableField, pos, -1, types ) );
-            codeBuilder.addConstInstruction( vtable, ValueType.i32, pos, -1 );
-            codeBuilder.addNumericInstruction( NumericOperator.eq, ValueType.i32, pos, -1 );
-            codeBuilder.addBlockInstruction( WasmBlockOperator.IF, ValueType.empty, pos, -1 );
+        // funcIdx = i32_load[ obj.vtable + TYPE_DESCRIPTION_CLONE_FUNCTION ]
+        codeBuilder.addLoadStoreInstruction( objectType, true, 0, 0, -1 );
+        instructions.add( new WasmStructInstruction( StructOperator.GET, objectType, vtableField, 0, -1, types ) );
+        codeBuilder.addMemoryInstruction( MemoryOperator.load, ValueType.i32, TypeManager.TYPE_DESCRIPTION_CLONE_FUNCTION, 2, 0, -1 );
+        codeBuilder.addLoadStoreInstruction( ValueType.i32, false, funcIdx, 0, -1 );
 
-            if( isArray ) {
-                addArrayClone( codeBuilder, (ArrayType)type, objectType, pos );
-            } else {
-                addStructClone( codeBuilder, type, objectType, pos );
-            }
+        // if( funcIdx == -1 ) return null; // not cloneable
+        codeBuilder.addLoadStoreInstruction( ValueType.i32, true, funcIdx, 0, -1 );
+        codeBuilder.addConstInstruction( -1, ValueType.i32, 0, -1 );
+        codeBuilder.addNumericInstruction( NumericOperator.eq, ValueType.i32, 0, -1 );
+        codeBuilder.addBlockInstruction( WasmBlockOperator.IF, ValueType.empty, 0, -1 );
+        codeBuilder.addStructInstruction( StructOperator.NULL, "java/lang/Object", null, 0, -1 );
+        codeBuilder.addBlockInstruction( WasmBlockOperator.RETURN, null, 0, -1 );
+        codeBuilder.addBlockInstruction( WasmBlockOperator.END, null, 0, -1 );
 
-            codeBuilder.addBlockInstruction( WasmBlockOperator.RETURN, null, pos, -1 );
-            codeBuilder.addBlockInstruction( WasmBlockOperator.END, null, pos, -1 );
-        }
-        // not cloneable, Java would throw a CloneNotSupportedException
-        codeBuilder.addBlockInstruction( WasmBlockOperator.UNREACHABLE, null, pos + 10, -1 );
+        // return copyFunction( obj )
+        codeBuilder.addLoadStoreInstruction( objectType, true, 0, 0, -1 );
+        codeBuilder.addLoadStoreInstruction( ValueType.i32, true, funcIdx, 0, -1 );
+        instructions.add( new WasmCallTableInstruction( this, 0, -1, types ) );
+        codeBuilder.addBlockInstruction( WasmBlockOperator.RETURN, null, 0, -1 );
         return codeBuilder;
-    }
-
-    /**
-     * Add the instructions for the clone of an array. The new array is on the stack.
-     *
-     * @param codeBuilder
-     *            the target
-     * @param type
-     *            the array type
-     * @param objectType
-     *            the type of THIS
-     * @param pos
-     *            the code position for the instructions
-     */
-    private void addArrayClone( WasmCodeBuilder codeBuilder, ArrayType type, StructType objectType, int pos ) {
-        List<WasmInstruction> instructions = codeBuilder.getInstructions();
-        AnyType componentType = type.getArrayType();
-        AnyType nativeType = type.getNativeArrayType();
-        NamedStorageType nativeField = type.getNativeFieldName();
-        int tempSlot = codeBuilder.getTempVariable( nativeType, pos, pos + 1 );
-
-        // native = new native array( this.array.length )
-        addThisAs( codeBuilder, type, objectType, pos );
-        instructions.add( new WasmStructInstruction( StructOperator.GET, type, nativeField, pos, -1, types ) );
-        instructions.add( new WasmArrayInstruction( ArrayOperator.LEN, componentType, types, pos, -1 ) );
-        instructions.add( new WasmArrayInstruction( ArrayOperator.NEW_ARRAY, componentType, types, pos, -1 ) );
-        codeBuilder.addLoadStoreInstruction( nativeType, false, tempSlot, pos, -1 );
-
-        // array.copy( native, 0, this.array, 0, native.length )
-        codeBuilder.addLoadStoreInstruction( nativeType, true, tempSlot, pos, -1 );
-        codeBuilder.addConstInstruction( 0, ValueType.i32, pos, -1 );
-        addThisAs( codeBuilder, type, objectType, pos );
-        instructions.add( new WasmStructInstruction( StructOperator.GET, type, nativeField, pos, -1, types ) );
-        codeBuilder.addConstInstruction( 0, ValueType.i32, pos, -1 );
-        codeBuilder.addLoadStoreInstruction( nativeType, true, tempSlot, pos, -1 );
-        instructions.add( new WasmArrayInstruction( ArrayOperator.LEN, componentType, types, pos, -1 ) );
-        instructions.add( new WasmArrayInstruction( ArrayOperator.COPY, componentType, types, pos, -1 ) );
-
-        // new wrapper( vtable, hashcode, native )
-        codeBuilder.addConstInstruction( type.getVTable(), ValueType.i32, pos, -1 );
-        codeBuilder.addConstInstruction( 0, ValueType.i32, pos, -1 );
-        codeBuilder.addLoadStoreInstruction( nativeType, true, tempSlot, pos, -1 );
-        instructions.add( new WasmStructInstruction( StructOperator.NEW, type, null, pos, -1, types ) );
-    }
-
-    /**
-     * Add the instructions for the clone of an object. The new object is on the stack.
-     *
-     * @param codeBuilder
-     *            the target
-     * @param type
-     *            the type of the class
-     * @param objectType
-     *            the type of THIS
-     * @param pos
-     *            the code position for the instructions
-     */
-    private void addStructClone( WasmCodeBuilder codeBuilder, StructType type, StructType objectType, int pos ) {
-        List<WasmInstruction> instructions = codeBuilder.getInstructions();
-        int tempSlot = codeBuilder.getTempVariable( type, pos, pos + 1 );
-        addThisAs( codeBuilder, type, objectType, pos );
-        codeBuilder.addLoadStoreInstruction( type, false, tempSlot, pos, -1 );
-
-        for( NamedStorageType field : type.getFields() ) {
-            switch( field.getName() ) {
-                case TypeManager.FIELD_VTABLE:
-                    codeBuilder.addConstInstruction( type.getVTable(), ValueType.i32, pos, -1 );
-                    break;
-                case TypeManager.FIELD_HASHCODE:
-                    codeBuilder.addConstInstruction( 0, ValueType.i32, pos, -1 ); // new identity
-                    break;
-                default:
-                    codeBuilder.addLoadStoreInstruction( type, true, tempSlot, pos, -1 );
-                    instructions.add( new WasmStructInstruction( StructOperator.GET, type, field, pos, -1, types ) );
-            }
-        }
-        instructions.add( new WasmStructInstruction( StructOperator.NEW, type, null, pos, -1, types ) );
-    }
-
-    /**
-     * Load THIS and cast it to the type. It is a WebAssembly cast without Java check, because the vtable was already
-     * compared.
-     *
-     * @param codeBuilder
-     *            the target
-     * @param type
-     *            the target type
-     * @param objectType
-     *            the type of THIS
-     * @param pos
-     *            the code position for the instructions
-     */
-    private void addThisAs( WasmCodeBuilder codeBuilder, StructType type, StructType objectType, int pos ) {
-        codeBuilder.addLoadStoreInstruction( objectType, true, 0, pos, -1 );
-        codeBuilder.getInstructions().add( new WasmStructInstruction( StructOperator.CAST, type, null, pos, -1, types ) );
     }
 
     /**

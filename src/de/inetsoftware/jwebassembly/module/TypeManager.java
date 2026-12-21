@@ -105,6 +105,14 @@ public class TypeManager {
     public static final int                 TYPE_DESCRIPTION_FIELDS_OFFSET     = 16;
 
     /**
+     * Byte position in the type description that contains the function index of the copy function for Object.clone()
+     * with GC or -1 if the type is not cloneable. Length 4 bytes.
+     *
+     * @see CloneTypeFunctionName
+     */
+    public static final int                 TYPE_DESCRIPTION_CLONE_FUNCTION    = 20;
+
+    /**
      * The reserved index position of the first function in the vtable. For performance reasons the first function does not have the index 0 but this index.
      * For the byte offset you have to multiply it by 4.
      * <li>offset of interface call table (itable)
@@ -112,8 +120,9 @@ public class TypeManager {
      * <li>offset of class name idx in the string constant table
      * <li>array component type
      * <li>offset of fields description
+     * <li>function index of the copy function for clone
      */
-    private static final int                VTABLE_FIRST_FUNCTION_INDEX        = 5;
+    private static final int                VTABLE_FIRST_FUNCTION_INDEX        = 6;
 
     private static final FunctionName       CLASS_CONSTANT_FUNCTION            = new FunctionName( "java/lang/Class.classConstant(I)Ljava/lang/Class;" );
 
@@ -239,7 +248,8 @@ public class TypeManager {
     }
 
     /**
-     * If the class of the type implements java/lang/Cloneable directly or via a super class or a super interface.
+     * If the class of the type implements java/lang/Cloneable directly or via a super class or a super interface. An
+     * abstract class is never cloneable because there can be no instance with exactly this type.
      *
      * @param type
      *            the type of a class
@@ -248,6 +258,9 @@ public class TypeManager {
     boolean isCloneable( @Nonnull StructType type ) {
         try {
             ClassFile classFile = classFileLoader.get( type.getName() );
+            if( classFile != null && classFile.isAbstract() ) {
+                return false;
+            }
             while( classFile != null ) {
                 if( implementsInterface( classFile, "java/lang/Cloneable" ) ) {
                     return true;
@@ -927,6 +940,11 @@ public class TypeManager {
          */
         private int                                 vtableOffset;
 
+        /**
+         * The copy function for Object.clone() with GC or null.
+         */
+        private FunctionName                        cloneFunction;
+
         private StructType                          parent;
 
         private boolean                             startRecursive;
@@ -955,6 +973,26 @@ public class TypeManager {
                 default:
                     this.classIndex = manager.typeIndexCounter++;
             }
+        }
+
+        /**
+         * Get the copy function for Object.clone() with GC.
+         *
+         * @return the function or null if not set
+         */
+        @Nullable
+        FunctionName getCloneFunction() {
+            return cloneFunction;
+        }
+
+        /**
+         * Set the copy function for Object.clone() with GC.
+         *
+         * @param cloneFunction
+         *            the function
+         */
+        void setCloneFunction( @Nonnull FunctionName cloneFunction ) {
+            this.cloneFunction = cloneFunction;
         }
 
         /**
@@ -1514,6 +1552,8 @@ public class TypeManager {
                  ├───────────────────────────────────────┤
                  | Offset to field descript.   [4 bytes] |
                  ├───────────────────────────────────────┤
+                 | clone function index or -1  [4 bytes] |
+                 ├───────────────────────────────────────┤
                  | first vtable entry          [4 bytes] |
                  ├───────────────────────────────────────┤
                  |     .....                             |
@@ -1576,6 +1616,9 @@ public class TypeManager {
                     data.writeInt32( field.getType().getCode() );
                 }
             }
+
+            // header position TYPE_DESCRIPTION_CLONE_FUNCTION
+            header.writeInt32( cloneFunction == null ? -1 : getFunctionsID.applyAsInt( cloneFunction ) );
 
             data.writeTo( dataStream );
         }

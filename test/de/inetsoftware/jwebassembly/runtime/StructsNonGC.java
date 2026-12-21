@@ -548,7 +548,10 @@ public class StructsNonGC extends AbstractBaseTest {
         }
     }
 
-    static class CloneableBase {
+    /**
+     * An abstract Cloneable class, with GC the synthetic clone function must not have a branch for it.
+     */
+    static abstract class CloneableBase implements Cloneable {
         short z;
     }
 

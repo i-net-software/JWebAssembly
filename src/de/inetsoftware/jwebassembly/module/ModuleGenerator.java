@@ -280,8 +280,8 @@ public class ModuleGenerator {
             className = next.className;
             methodName = next.methodName;
             JWebAssembly.LOGGER.fine( "scan " + next.signatureName );
-            if( writer.options.useGC() && !(next instanceof SyntheticFunctionName) && CloneFunctionName.SIGNATURE_NAME.equals( next.signatureName ) ) {
-                // JavaScript can not clone a WebAssembly GC object, the compiler creates the code for all types
+            if( !(next instanceof SyntheticFunctionName) && CloneFunctionName.SIGNATURE_NAME.equals( next.signatureName ) ) {
+                // Object.clone() with GC, JavaScript can not clone a WebAssembly GC object, the compiler creates the code for all types
                 CloneFunctionName clone = new CloneFunctionName( types );
                 functions.markAsNeededAndReplaceIfExists( clone );
                 next = clone;
@@ -466,6 +466,7 @@ public class ModuleGenerator {
             functCount = functions.getNeededCount();    // scan the functions can find new needed types or only new needed fields in the known types
             scanForClinit();
             types.scanTypeHierarchy();                  // scan the type hierarchy can find new functions
+            markCloneFunctions();
         } while( functCount < functions.getNeededCount() );
 
         // write only the needed imports to the output
@@ -512,6 +513,23 @@ public class ModuleGenerator {
         types.prepareFinish( writer );
         functions.prepareFinish();
         strings.prepareFinish( writer );
+    }
+
+    /**
+     * If Object.clone() is used with GC then every array type and every non abstract class that implements Cloneable
+     * needs its own copy function. Its function index is written in the type description.
+     */
+    private void markCloneFunctions() {
+        if( !writer.options.useGC() || !functions.isUsed( new FunctionName( CloneFunctionName.SIGNATURE_NAME ) ) ) {
+            return;
+        }
+        for( StructType type : types.getStructTypes() ) {
+            if( type.getCloneFunction() == null && CloneFunctionName.needCopyFunction( types, type ) ) {
+                CloneTypeFunctionName copy = new CloneTypeFunctionName( types, type );
+                functions.markAsNeeded( copy, false );
+                type.setCloneFunction( copy );
+            }
+        }
     }
 
     /**

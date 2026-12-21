@@ -68,6 +68,10 @@ public class Exceptions extends AbstractBaseTest {
             addParam( list, script, "breakFromTry" );
             addParam( list, script, "breakFromTryWithException" );
             addParam( list, script, "parseNumericZone" );
+            if( script.useGC != null ) {
+                // without GC the JavaScript import clones any object
+                addParam( list, script, "cloneNotSupported" );
+            }
         }
         rule.setTestParameters( list );
         rule.setProperty( JWebAssembly.WASM_USE_EH, "true" );
@@ -525,6 +529,26 @@ public class Exceptions extends AbstractBaseTest {
                 throw new IndexOutOfBoundsException();
             }
             return data[idx];
+        }
+
+        /**
+         * Object.clone() of an object whose class does not implement Cloneable.
+         */
+        @Export
+        static DOMString cloneNotSupported() {
+            String msg = "no exception";
+            try {
+                new NotCloneable().cloneIt();
+            } catch( CloneNotSupportedException ex ) {
+                msg = ex.getMessage();
+            }
+            return JSObject.domString( msg );
+        }
+
+        static class NotCloneable {
+            Object cloneIt() throws CloneNotSupportedException {
+                return clone();
+            }
         }
 
 //        @Export
