@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -1345,8 +1346,10 @@ public class TypeManager {
                         if( !samName.equals( iName.methodName ) ) {
                             throw new WasmException( "No implementation of used interface method " + iName.signatureName + " for lambda " + name, -1 );
                         }
-                        // a redeclaration of the functional method with a generic signature, a bridge method
-                        methodName = lambdaMethod;
+                        // a redeclaration of the functional method with another signature without a bridge method in
+                        // the interface, the LambdaMetafactory creates a bridge (FLAG_BRIDGES)
+                        methodName = lambda.getBridgeMethod( iName.signature );
+                        functions.markAsNeeded( methodName, true );
                     }
                     if( iMethods == null ) {
                         interfaceMethods.put( type, iMethods = new ArrayList<>() );
@@ -1687,6 +1690,15 @@ public class TypeManager {
 
         private List<String>                markerInterfaces;
 
+        private LambdaMetaFactoryBootstrap  bootstrap;
+
+        private FunctionName                implMethod;
+
+        private int                         lineNumber;
+
+        /** the bridge functions by signature */
+        private final Map<String, FunctionName> bridges = new HashMap<>();
+
         /**
          * Create a lambda type
          * 
@@ -1716,8 +1728,24 @@ public class TypeManager {
             this.interfaceType = interfaceType;
             this.interfaceMethodName = interfaceMethodName;
             this.markerInterfaces = method.getMarkerInterfaces();
+            this.bootstrap = method;
+            this.implMethod = syntheticLambdaFunctionName;
+            this.lineNumber = lineNumber;
 
-            methodName = new SyntheticFunctionName( name, interfaceMethodName, method.getSamMethodType() ) {
+            methodName = createLambdaMethod( method.getSamMethodType() );
+        }
+
+        /**
+         * Create a function of the lambda class for the functional method with the given signature.
+         *
+         * @param signature
+         *            the signature of the functional method or of a bridge
+         * @return the function
+         */
+        @Nonnull
+        private FunctionName createLambdaMethod( String signature ) {
+            TypeManager manager = TypeManager.this;
+            return new SyntheticFunctionName( getName(), interfaceMethodName, signature ) {
                 @Override
                 protected boolean hasWasmCode() {
                     return true;
@@ -1736,10 +1764,28 @@ public class TypeManager {
                         sig.add( it.next() );
                     }
                     watParser.reset( null, null, sig.iterator() );
-                    buildLambdaCode( watParser, method, syntheticLambdaFunctionName, lineNumber );
+                    buildLambdaCode( watParser, bootstrap, implMethod, signature, lineNumber );
                     return watParser;
                 }
             };
+        }
+
+        /**
+         * Get the bridge function for a redeclaration of the functional method with another signature, for example
+         * from a super interface with a more general type. With GC the function in an itable slot must have the exact
+         * function type of the interface method, else call_indirect traps. Like the LambdaMetafactory (FLAG_BRIDGES)
+         * the bridge adapts the values and calls the implementation method.
+         *
+         * @param signature
+         *            the signature of the interface method
+         * @return the function
+         */
+        @Nonnull
+        FunctionName getBridgeMethod( String signature ) {
+            if( signature.equals( methodName.signature ) ) {
+                return methodName;
+            }
+            return bridges.computeIfAbsent( signature, this::createLambdaMethod );
         }
 
         /**
@@ -1754,13 +1800,14 @@ public class TypeManager {
          *            the bootstrap method
          * @param implMethod
          *            the implementation method
+         * @param samType
+         *            the signature of the created function, the functional method or a bridge
          * @param lineNumber
          *            the line number in the Java source code
          */
-        private void buildLambdaCode( WasmCodeBuilder codebuilder, LambdaMetaFactoryBootstrap method, FunctionName implMethod, int lineNumber ) {
+        private void buildLambdaCode( WasmCodeBuilder codebuilder, LambdaMetaFactoryBootstrap method, FunctionName implMethod, String samType, int lineNumber ) {
             TypeManager types = TypeManager.this;
             int kind = method.getImplMethodKind();
-            String samType = method.getSamMethodType();
             String instantiatedType = method.getInstantiatedMethodType();
             if( instantiatedType == null ) {
                 instantiatedType = samType;

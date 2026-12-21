@@ -96,6 +96,10 @@ public class StructsNonGC extends AbstractBaseTest {
             addParam( list, script, "methodRefVarargs" );
             addParam( list, script, "lambdaMarkerInterface" );
             addParam( list, script, "lambdaBridge" );
+            addParam( list, script, "lambdaBridgeParameter" );
+            if( isLambdaBridgeSupported() ) {
+                addParam( list, script, "lambdaBridgeMerged" );
+            }
             addParam( list, script, "simpleName_Object" );
             addParam( list, script, "simpleName_Anonymous" );
             addParam( list, script, "simpleName_Array" );
@@ -113,6 +117,21 @@ public class StructsNonGC extends AbstractBaseTest {
         }
         rule.setTestParameters( list );
         return list;
+    }
+
+    /**
+     * The Eclipse compiler does not pass the bridge of lambdaBridgeMerged() to the LambdaMetafactory, then already the
+     * Java reference fails with an AbstractMethodError. javac creates the bridge.
+     *
+     * @return true, if the Java code works
+     */
+    private static boolean isLambdaBridgeSupported() {
+        try {
+            TestClass.lambdaBridgeMerged();
+            return true;
+        } catch( AbstractMethodError ex ) {
+            return false;
+        }
     }
 
     static class TestClass {
@@ -533,6 +552,23 @@ public class StructsNonGC extends AbstractBaseTest {
             return strings.get().length() * 10 + ((String)objects.get()).length();
         }
 
+        /** The functional method overrides a method with a more general parameter type, altMetafactory with FLAG_BRIDGES */
+        @Export
+        static int lambdaBridgeParameter() {
+            StringConsumer strings = value -> value.length();
+            GenericConsumer<String> generic = strings;
+            return strings.accept( "abc" ) * 10 + generic.accept( "de" );
+        }
+
+        /** The functional method is inherited from 2 interfaces with different return types, only altMetafactory bridges it */
+        @Export
+        static int lambdaBridgeMerged() {
+            MergedSupplier merged = () -> "abcd";
+            ObjectSupplier objects = merged;
+            PlainStringSupplier chars = merged;
+            return merged.get().length() * 100 + ((String)objects.get()).length() * 10 + chars.get().length();
+        }
+
         @Export
         static boolean isPrimitive_int() {
             return int.class.isPrimitive();
@@ -621,5 +657,26 @@ public class StructsNonGC extends AbstractBaseTest {
     interface StringSupplier extends ObjectSupplier {
         @Override
         String get();
+    }
+
+    interface GenericConsumer<T> {
+        int accept( T value );
+    }
+
+    /** overrides the functional method with a more specific parameter type, the lambda needs a bridge */
+    interface StringConsumer extends GenericConsumer<String> {
+        @Override
+        int accept( String value );
+    }
+
+    interface PlainStringSupplier {
+        String get();
+    }
+
+    /**
+     * Inherits get() with 2 return types without own declaration. javac creates no bridge in the interface, only the
+     * LambdaMetafactory with FLAG_BRIDGES.
+     */
+    interface MergedSupplier extends ObjectSupplier, PlainStringSupplier {
     }
 }
