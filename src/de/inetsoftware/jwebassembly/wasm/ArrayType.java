@@ -207,6 +207,9 @@ public class ArrayType extends StructType {
         switch( structType.getKind() ) {
             case normal:
                 return "java/lang/Object".equals( structType.getName() );
+            case Interface:
+                // every array implements these interfaces
+                return "java/lang/Cloneable".equals( structType.getName() ) || "java/io/Serializable".equals( structType.getName() );
             case array:
                 return arrayType.isSubTypeOf( ((ArrayType)structType).arrayType );
             default:

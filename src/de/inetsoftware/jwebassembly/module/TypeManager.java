@@ -1054,9 +1054,12 @@ public class TypeManager {
                     for( StructType parent = getParent(); parent != null; parent = parent.getParent() ) {
                         instanceOFs.add( parent );
                     }
-                    // every array implements these interfaces
-                    addInstanceOf( "java/lang/Cloneable", types );
-                    addInstanceOf( "java/io/Serializable", types );
+                    // the interfaces Cloneable and Serializable and the arrays of the interfaces of the component
+                    for( StructType type : types.structTypes.values() ) {
+                        if( (type.kind == StructTypeKind.Interface || type.kind == StructTypeKind.array) && isSubTypeOf( type ) ) {
+                            instanceOFs.add( type );
+                        }
+                    }
                     HashSet<String> allNeededFields = new HashSet<>();
                     listStructFields( "java/lang/Object", functions, types, classFileLoader, allNeededFields );
                     fields.add( ((ArrayType)this).getNativeFieldName() );

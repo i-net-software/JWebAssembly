@@ -117,6 +117,11 @@ public class StructsNonGC extends AbstractBaseTest {
             addParam( list, script, "classIsInstance" );
             addParam( list, script, "classIsAssignableFrom" );
             addParam( list, script, "classIsAssignableFromArray" );
+            addParam( list, script, "instanceOfArrayInterface" );
+            addParam( list, script, "instanceOfArraySuperInterface" );
+            addParam( list, script, "instanceOfArrayOfArray" );
+            addParam( list, script, "instanceOfArrayJdk" );
+            addParam( list, script, "castArrayInterface" );
             addParam( list, script, "classIsInterface" );
             addParam( list, script, "classForName" );
             addParam( list, script, "classForNameArray" );
@@ -611,6 +616,57 @@ public class StructsNonGC extends AbstractBaseTest {
                          TestDefault.class.isAssignableFrom( Abc[].class ) );
         }
 
+        /** arrays are covariant, also for the interfaces of the component */
+        @Export
+        static int instanceOfArrayInterface() {
+            Object array = new Abc2[1];
+            Object interfaces = new TestDefault[1];
+            Object objects = new Object[1];
+            return bits( array instanceof TestDefault[], array instanceof Ab[], array instanceof Runnable[], //
+                         interfaces instanceof TestDefault[], interfaces instanceof Object[], interfaces instanceof Abc[], //
+                         objects instanceof TestDefault[], TestDefault[].class.isInstance( array ), //
+                         TestDefault[].class.isAssignableFrom( Abc[].class ), TestDefault[].class.isAssignableFrom( Ab[].class ) );
+        }
+
+        /** the component is an interface or implements an interface that extends other interfaces */
+        @Export
+        static int instanceOfArraySuperInterface() {
+            Object array = new StringConsumer[1];
+            Object consumers = new GenericConsumer[1];
+            Object enums = new Level[1];
+            return bits( array instanceof GenericConsumer[], consumers instanceof StringConsumer[], consumers instanceof GenericConsumer[], //
+                         enums instanceof TestDefault[], enums instanceof Comparable[], enums instanceof Enum[], enums instanceof Runnable[] );
+        }
+
+        /** every array implements Cloneable and Serializable, also as component */
+        @Export
+        static int instanceOfArrayOfArray() {
+            Object array = new Abc[1][1];
+            Object ints = new int[1][1];
+            return bits( array instanceof TestDefault[][], array instanceof TestDefault[], array instanceof Object[][], array instanceof Cloneable[], //
+                         array instanceof java.io.Serializable[], array instanceof Cloneable[][], ints instanceof Cloneable[], //
+                         ints instanceof java.io.Serializable[], ints instanceof Object[][], ints instanceof Cloneable, ints instanceof Cloneable[][] );
+        }
+
+        @Export
+        static int instanceOfArrayJdk() {
+            Object strings = new String[1];
+            Object numbers = new Integer[1];
+            return bits( strings instanceof CharSequence[], strings instanceof Comparable[], strings instanceof java.io.Serializable[], strings instanceof Number[], //
+                         numbers instanceof CharSequence[], numbers instanceof Comparable[], numbers instanceof java.io.Serializable[], numbers instanceof Number[] );
+        }
+
+        @Export
+        static int castArrayInterface() {
+            Object array = new Abc[] { new Abc(), new Abc2(), null };
+            TestDefault[] cast = (TestDefault[])array;
+            TestDefault[] clone = cast.clone();
+            Object[] nested = new Abc2[][] { { new Abc2(), new Abc2() } };
+            TestDefault[][] nestedCast = (TestDefault[][])nested;
+            Cloneable[] cloneables = (Cloneable[])nested;
+            return cast[0].getDefault() * 1000 + clone[1].getDefault() * 100 + nestedCast[0].length * 10 + cloneables.length;
+        }
+
         @Export
         static int classIsInterface() {
             return bits( Runnable.class.isInterface(), TestDefault.class.isInterface(), Object.class.isInterface(), Ab.class.isInterface(), Abc.class.isInterface(), //
@@ -649,6 +705,10 @@ public class StructsNonGC extends AbstractBaseTest {
         default int getDefault() {
             return 7;
         }
+    }
+
+    enum Level implements TestDefault {
+        low
     }
 
     static abstract class Ab {
