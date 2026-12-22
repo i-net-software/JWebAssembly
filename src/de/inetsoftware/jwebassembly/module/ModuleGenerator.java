@@ -76,11 +76,7 @@ public class ModuleGenerator {
         if( version.startsWith( "1." ) ) {
             version = version.substring( 2 );
         }
-        int idx = version.indexOf( '.' );
-        if( idx > 0 ) {
-            version = version.substring( 0, idx );
-        }
-        JAVA_VERSION = Integer.parseInt( version );
+        JAVA_VERSION = Integer.parseInt( version.split( "\\D", 2 )[0] );
     }
 
     private final ModuleWriter              writer;
