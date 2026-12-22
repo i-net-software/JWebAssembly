@@ -99,6 +99,9 @@ class LocaleVariableManager {
     /** the locals after applying the stack map frame at a code position, needed for backward jumps */
     private final HashMap<Integer, Variable[]> frameStates = new HashMap<>();
 
+    /** the types of the top values on the stack before a dup instruction at a code position, the top value first */
+    private final HashMap<Integer, AnyType[]> dupTypes   = new HashMap<>();
+
     /** if the previous instruction can continue with the next instruction */
     private boolean                          fallThrough;
 
@@ -143,6 +146,7 @@ class LocaleVariableManager {
         locals.clear();
         incoming.clear();
         frameStates.clear();
+        dupTypes.clear();
         fallThrough = true;
         this.code = code;
         this.className = method != null ? method.getClassName() : null;
@@ -250,6 +254,9 @@ class LocaleVariableManager {
                     }
 
                     int op = byteCode.readUnsignedByte();
+                    if( 89 <= op && op <= 94 ) { // dup, dup_x1, dup_x2, dup2, dup2_x1, dup2_x2
+                        dupTypes.put( codePos, stack.stream().limit( 3 ).map( value -> value.type ).toArray( AnyType[]::new ) );
+                    }
                     switch( op ) {
                         case 0: // nop
                             break;
@@ -923,6 +930,22 @@ class LocaleVariableManager {
             }
         }
         return true;
+    }
+
+    /**
+     * Get the type of a stack value before a dup instruction. If the value comes from different branches then this is the
+     * common type from the StackMapTable.
+     *
+     * @param count
+     *            the count of values on the stack back. 1 means the last value. 2 means the penultimate value.
+     * @param javaCodePos
+     *            the code position of the dup instruction in the Java method
+     * @return the type or null if unknown
+     */
+    @Nullable
+    AnyType getDupType( int count, int javaCodePos ) {
+        AnyType[] stackTypes = dupTypes.get( javaCodePos );
+        return stackTypes != null && count <= stackTypes.length ? stackTypes[count - 1] : null;
     }
 
     /**

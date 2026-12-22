@@ -380,11 +380,14 @@ public abstract class WasmCodeBuilder {
      * 
      * @param instr
      *            the instruction
+     * @param javaCodePos
+     *            the code position/offset in the Java method on which the slot should be used
      * @return the slot or -1 if there no slot
      */
-    private static int getPossibleSlot( @Nonnull WasmInstruction instr ) {
-        // if it is a GET to a local variable then we can use it
-        if( instr.getType() == Type.Local ) {
+    private int getPossibleSlot( @Nonnull WasmInstruction instr, int javaCodePos ) {
+        // if it is a GET to a local variable then we can use it. If there is a jump target between then the value can also
+        // come from another branch, for example: a = b = condition ? x : y;
+        if( instr.getType() == Type.Local && localVariables.isLinearCode( instr.getCodePosition(), javaCodePos ) ) {
             WasmLocalInstruction local1 = (WasmLocalInstruction)instr;
             switch( local1.getOperator() ) {
                 case get:
@@ -394,6 +397,43 @@ public abstract class WasmCodeBuilder {
             }
         }
         return -1;
+    }
+
+    /**
+     * Get the type of a stack value that should be duplicated with a temporary variable.
+     * 
+     * @param count
+     *            the count of values on the stack back. 1 means the last value. 2 means the penultimate value.
+     * @param instr
+     *            the instruction that push the value
+     * @param javaCodePos
+     *            the code position/offset in the Java method
+     * @return the type
+     */
+    @Nonnull
+    private AnyType findDupType( int count, @Nonnull WasmInstruction instr, int javaCodePos ) {
+        if( !localVariables.isLinearCode( instr.getCodePosition(), javaCodePos ) ) {
+            // the instruction is only from one branch, the type of the other branch can be different
+            AnyType type = localVariables.getDupType( count, javaCodePos );
+            if( type instanceof StructType ) {
+                return type;
+            }
+        }
+        return instr.getPushValueType();
+    }
+
+    /**
+     * Get the type of a stack value that should be duplicated with a temporary variable.
+     * 
+     * @param count
+     *            the count of values on the stack back. 1 means the last value. 2 means the penultimate value.
+     * @param javaCodePos
+     *            the code position/offset in the Java method
+     * @return the type
+     */
+    @Nonnull
+    private AnyType findDupType( int count, int javaCodePos ) {
+        return findDupType( count, findInstructionThatPushValue( count, javaCodePos ), javaCodePos );
     }
 
     /**
@@ -408,8 +448,13 @@ public abstract class WasmCodeBuilder {
      */
     protected void addDupInstruction( boolean dup2, int javaCodePos, int lineNumber ) {
         WasmInstruction instr = findInstructionThatPushValue( 1, javaCodePos );
-        AnyType type = instr.getPushValueType();
-        int slot = getPossibleSlot( instr );
+        if( !dup2 && isMovableNullConstant( instr, javaCodePos ) ) {
+            // for example: a = b = null; every null constant gets its type from its own consumer, see addDupX1Instruction
+            addStructInstruction( StructOperator.NULL, "java/lang/Object", null, javaCodePos, lineNumber );
+            return;
+        }
+        AnyType type = findDupType( 1, instr, javaCodePos );
+        int slot = getPossibleSlot( instr, javaCodePos );
 
         // occur with:
         // int[] data = new int[x];
@@ -419,9 +464,9 @@ public abstract class WasmCodeBuilder {
 
         int slot2;
         if( instr != null ) {
-            slot2 = getPossibleSlot( instr );
+            slot2 = getPossibleSlot( instr, javaCodePos );
             if( slot2 < 0 ) {
-                slot2 = getTempVariable( instr.getPushValueType(), javaCodePos, javaCodePos + 1 );
+                slot2 = getTempVariable( findDupType( 2, instr, javaCodePos ), javaCodePos, javaCodePos + 1 );
                 if( slot < 0 ) {
                     slot = getTempVariable( type, javaCodePos, javaCodePos + 1 );
                     instructions.add( new WasmLoadStoreInstruction( VariableOperator.set, slot, localVariables, javaCodePos, lineNumber ) );
@@ -460,15 +505,15 @@ public abstract class WasmCodeBuilder {
      */
     protected void addDupX1Instruction( int javaCodePos, int lineNumber ) {
         StackValue stackValue1 = StackInspector.findInstructionThatPushValue( instructions, 1, javaCodePos );
-        if( options.useGC() && isNullConstant( stackValue1.instr ) && localVariables.isLinearCode( stackValue1.instr.getCodePosition(), javaCodePos ) ) {
+        if( isMovableNullConstant( stackValue1.instr, javaCodePos ) ) {
             // for example: return field = null; or a = b = null;
             // A temporary variable for the null value would have the type java/lang/Object which does not match the
             // consumer. That we remove the null constant and add new null constants. The type of the null constants
             // is set from its consumer in patchTypeOfNullConst().
             // The instructions after the null constant does not consume the null and there is no jump target between.
             // That moving the null constant does not change the semantic.
+            AnyType type2 = findDupType( 2, javaCodePos );
             instructions.remove( stackValue1.idx );
-            AnyType type2 = findValueTypeFromStack( 1, javaCodePos );
             int varSlot2 = getTempVariable( type2, javaCodePos, javaCodePos + 1 );
             instructions.add( new WasmLoadStoreInstruction( VariableOperator.set, varSlot2, localVariables, javaCodePos, lineNumber ) );
             addStructInstruction( StructOperator.NULL, "java/lang/Object", null, javaCodePos, lineNumber );
@@ -477,8 +522,8 @@ public abstract class WasmCodeBuilder {
             return;
         }
 
-        AnyType type1 = findValueTypeFromStack( 1, javaCodePos );
-        AnyType type2 = findValueTypeFromStack( 2, javaCodePos );
+        AnyType type1 = findDupType( 1, javaCodePos );
+        AnyType type2 = findDupType( 2, javaCodePos );
 
         int varSlot1 = getTempVariable( type1, javaCodePos, javaCodePos + 1 );
         int varSlot2 = getTempVariable( type2, javaCodePos, javaCodePos + 1 );
@@ -505,6 +550,20 @@ public abstract class WasmCodeBuilder {
     }
 
     /**
+     * If the instruction is a null constant that can be duplicated or moved to the current position. This is needed only
+     * with GC, see addDupX1Instruction.
+     *
+     * @param instr
+     *            the instruction that push the value
+     * @param javaCodePos
+     *            the current code position/offset in the Java method
+     * @return true, if a null constant and there is no jump target between
+     */
+    private boolean isMovableNullConstant( @Nonnull WasmInstruction instr, int javaCodePos ) {
+        return options.useGC() && isNullConstant( instr ) && localVariables.isLinearCode( instr.getCodePosition(), javaCodePos );
+    }
+
+    /**
      * Simulate the dup_x2 Java byte code instruction.<p>
      * 
      * ..., value3, value2, value1 → ..., value1, value3, value2, value1
@@ -515,9 +574,26 @@ public abstract class WasmCodeBuilder {
      *            the line number in the Java source code
      */
     protected void addDupX2Instruction( int javaCodePos, int lineNumber ) {
-        AnyType type1 = findValueTypeFromStack( 1, javaCodePos );
-        AnyType type2 = findValueTypeFromStack( 2, javaCodePos );
-        AnyType type3 = findValueTypeFromStack( 3, javaCodePos );
+        StackValue stackValue1 = StackInspector.findInstructionThatPushValue( instructions, 1, javaCodePos );
+        if( isMovableNullConstant( stackValue1.instr, javaCodePos ) ) {
+            // for example: a = array[i] = null; see addDupX1Instruction
+            AnyType type2 = findDupType( 2, javaCodePos );
+            AnyType type3 = findDupType( 3, javaCodePos );
+            instructions.remove( stackValue1.idx );
+            int varSlot2 = getTempVariable( type2, javaCodePos, javaCodePos + 1 );
+            int varSlot3 = getTempVariable( type3, javaCodePos, javaCodePos + 1 );
+            instructions.add( new WasmLoadStoreInstruction( VariableOperator.set, varSlot2, localVariables, javaCodePos, lineNumber ) );
+            instructions.add( new WasmLoadStoreInstruction( VariableOperator.set, varSlot3, localVariables, javaCodePos, lineNumber ) );
+            addStructInstruction( StructOperator.NULL, "java/lang/Object", null, javaCodePos, lineNumber );
+            instructions.add( new WasmLoadStoreInstruction( VariableOperator.get, varSlot3, localVariables, javaCodePos, lineNumber ) );
+            instructions.add( new WasmLoadStoreInstruction( VariableOperator.get, varSlot2, localVariables, javaCodePos, lineNumber ) );
+            addStructInstruction( StructOperator.NULL, "java/lang/Object", null, javaCodePos, lineNumber );
+            return;
+        }
+
+        AnyType type1 = findDupType( 1, javaCodePos );
+        AnyType type2 = findDupType( 2, javaCodePos );
+        AnyType type3 = findDupType( 3, javaCodePos );
 
         int varSlot1 = getTempVariable( type1, javaCodePos, javaCodePos + 1 );
         int varSlot2 = getTempVariable( type2, javaCodePos, javaCodePos + 1 );
