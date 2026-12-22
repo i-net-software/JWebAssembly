@@ -232,6 +232,13 @@ public abstract class WasmCodeBuilder {
     AnyType findArrayTypeFromStack( int count, int javaCodePos ) {
         StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions, count, javaCodePos );
         AnyType type = stackValue.instr.getPushValueType();
+        if( stackValue.merged ) {
+            // the instruction is only from the first branch, the type of the other branches can be different
+            AnyType stackType = localVariables.getStackType( count, javaCodePos );
+            if( stackType instanceof ArrayType ) {
+                type = stackType;
+            }
+        }
         if( type instanceof ArrayType ) {
             return ((ArrayType)type).getArrayType();
         }
@@ -413,7 +420,7 @@ public abstract class WasmCodeBuilder {
     private AnyType findDupType( int count, @Nonnull WasmInstruction instr, int javaCodePos ) {
         if( !localVariables.isLinearCode( instr.getCodePosition(), javaCodePos ) ) {
             // the instruction is only from one branch, the type of the other branch can be different
-            AnyType type = localVariables.getDupType( count, javaCodePos );
+            AnyType type = localVariables.getStackType( count, javaCodePos );
             if( type instanceof StructType ) {
                 return type;
             }

@@ -28,7 +28,7 @@ import de.inetsoftware.jwebassembly.api.annotation.Export;
 public class Stacks extends AbstractBaseTest {
 
     @ClassRule
-    public static WasmRule rule = new WasmRule( TestClass.class, Node.class, Foo.class, Base.class, Sub.class, Sub2.class );
+    public static WasmRule rule = new WasmRule( TestClass.class, Node.class, Foo.class, Base.class, Sub.class, Sub2.class, Other.class );
 
     public Stacks( ScriptEngine script, String method, Object[] params ) {
         super( rule, script, method, params );
@@ -58,6 +58,16 @@ public class Stacks extends AbstractBaseTest {
             addParam( list, script, "lambdaCaptureCall" );
             addParam( list, script, "lambdaCaptureTypes" );
             addParam( list, script, "lambdaConditionCapture" );
+            addParam( list, script, "typeConditionArray" );
+            addParam( list, script, "typeConditionArrayNested" );
+            addParam( list, script, "typeConditionArraySub" );
+            addParam( list, script, "typeConditionArrayParam" );
+            addParam( list, script, "typeConditionArrayElement" );
+            addParam( list, script, "typeConditionArrayElementClass" );
+            addParam( list, script, "typeConditionArrayOfArray" );
+            addParam( list, script, "typeConditionConstructor" );
+            addParam( list, script, "typeConditionConstructorNested" );
+            addParam( list, script, "typeConditionArrayInit" );
             addParam( list, script, "dupNullLocal" );
             addParam( list, script, "dupNullField" );
             addParam( list, script, "dupNullArray" );
@@ -391,6 +401,117 @@ public class Stacks extends AbstractBaseTest {
         static int lambdaConditionCapture() {
             return lambdaCapture( true ) * 10000 + lambdaCapture( false );
         }
+
+        private static int conditionArray( int i ) {
+            Foo[] foos = i == 0 ? new Base[] { new Sub() } : new Other[] { new Other( 40 ), new Other( 50 ) };
+            return foos[0].foo( foos.length );
+        }
+
+        /** arrays of different classes, the common type is an array of an interface */
+        @Export
+        static int typeConditionArray() {
+            return conditionArray( 0 ) * 10000 + conditionArray( 1 ) * 100 + conditionArray( 2 );
+        }
+
+        private static int conditionArraySub( int i ) {
+            Foo[] foos = i == 0 ? new Sub[] { new Sub() } : i == 1 ? new Other[] { new Other( 40 ) } : new Sub2[] { new Sub2(), null };
+            return foos[0].foo( foos.length );
+        }
+
+        /** arrays with a different deep in the class hierarchy */
+        @Export
+        static int typeConditionArraySub() {
+            return conditionArraySub( 0 ) * 10000 + conditionArraySub( 1 ) * 100 + conditionArraySub( 2 );
+        }
+
+        private static int conditionArrayNested( int i ) {
+            Foo[] foos = i == 0 ? new Base[] { new Sub() } : i == 1 ? new Other[] { new Other( 40 ) } : new Foo[] { new Base(), null };
+            return foos[0].foo( foos.length );
+        }
+
+        /** three branches, the last one has the type of the interface */
+        @Export
+        static int typeConditionArrayNested() {
+            return conditionArrayNested( 0 ) * 10000 + conditionArrayNested( 1 ) * 100 + conditionArrayNested( 2 );
+        }
+
+        private static int length( Foo[] foos ) {
+            return foos.length;
+        }
+
+        private static int conditionArrayParam( int i ) {
+            return length( i == 0 ? new Base[4] : new Other[i] );
+        }
+
+        /** the array is directly a parameter */
+        @Export
+        static int typeConditionArrayParam() {
+            return conditionArrayParam( 0 ) * 10000 + conditionArrayParam( 1 ) * 100 + conditionArrayParam( 2 );
+        }
+
+        private static int conditionArrayElement( int i ) {
+            return (i == 0 ? new Base[] { new Sub() } : new Other[] { new Other( 40 ) })[0].foo( i );
+        }
+
+        /** the type of the array element comes not from the first branch */
+        @Export
+        static int typeConditionArrayElement() {
+            return conditionArrayElement( 0 ) * 10000 + conditionArrayElement( 1 ) * 100 + conditionArrayElement( 2 );
+        }
+
+        private static int conditionArrayElementClass( int i ) {
+            return (i == 0 ? new Sub[] { new Sub() } : new Sub2[] { new Sub2() })[0].foo( i );
+        }
+
+        /** the common type is an array of the super class */
+        @Export
+        static int typeConditionArrayElementClass() {
+            return conditionArrayElementClass( 0 ) * 10000 + conditionArrayElementClass( 1 ) * 100 + conditionArrayElementClass( 2 );
+        }
+
+        private static int conditionArrayOfArray( int i ) {
+            Foo[][] foos = i == 0 ? new Base[][] { { new Sub() } } : new Other[][] { { new Other( 40 ) }, {} };
+            return foos[0][0].foo( foos.length );
+        }
+
+        /** arrays with more dimensions */
+        @Export
+        static int typeConditionArrayOfArray() {
+            return conditionArrayOfArray( 0 ) * 10000 + conditionArrayOfArray( 1 ) * 100 + conditionArrayOfArray( 2 );
+        }
+
+        private static int conditionConstructor( int i ) {
+            Foo foo = i == 0 ? new Other( i > 0 ? 40 : 50 ) : new Base();
+            return foo.foo( i );
+        }
+
+        /** a condition in the parameters of the first branch */
+        @Export
+        static int typeConditionConstructor() {
+            return conditionConstructor( 0 ) * 10000 + conditionConstructor( 1 ) * 100 + conditionConstructor( 2 );
+        }
+
+        private static int conditionConstructorNested( int i ) {
+            Foo foo = i == 0 ? new Other( i > 0 || i < -4 ? 40 : 50 ) : i == 1 ? new Other( i > 0 && i < 4 ? 60 : 70 ) : new Base();
+            return foo.foo( i );
+        }
+
+        /** conditions in the parameters of more branches */
+        @Export
+        static int typeConditionConstructorNested() {
+            return conditionConstructorNested( 0 ) * 10000 + conditionConstructorNested( 1 ) * 100 + conditionConstructorNested( 2 );
+        }
+
+        private static int conditionArrayInit( int i ) {
+            Object obj = i == 0 ? new int[] { i > 0 ? 1 : 2 } : new Other( 40 );
+            return obj instanceof Other ? ((Other)obj).foo( i ) : ((int[])obj)[0];
+        }
+
+        /** a condition in the initializer of an array */
+        @Export
+        static int typeConditionArrayInit() {
+            return conditionArrayInit( 0 ) * 10000 + conditionArrayInit( 1 ) * 100 + conditionArrayInit( 2 );
+        }
     }
 
     static class Node {
@@ -428,6 +549,19 @@ public class Stacks extends AbstractBaseTest {
         @Override
         public int foo( int x ) {
             return x + 30;
+        }
+    }
+
+    static class Other implements Foo {
+        private final int value;
+
+        Other( int value ) {
+            this.value = value;
+        }
+
+        @Override
+        public int foo( int x ) {
+            return x + value;
         }
     }
 }

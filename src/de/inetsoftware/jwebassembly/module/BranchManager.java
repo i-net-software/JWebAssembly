@@ -37,6 +37,7 @@ import de.inetsoftware.jwebassembly.module.TypeManager.BlockType;
 import de.inetsoftware.jwebassembly.module.TypeManager.StructType;
 import de.inetsoftware.jwebassembly.module.WasmInstruction.Type;
 import de.inetsoftware.jwebassembly.wasm.AnyType;
+import de.inetsoftware.jwebassembly.wasm.ArrayType;
 import de.inetsoftware.jwebassembly.wasm.NumericOperator;
 import de.inetsoftware.jwebassembly.wasm.ValueType;
 import de.inetsoftware.jwebassembly.wasm.VariableOperator;
@@ -2137,8 +2138,8 @@ class BranchManager {
         }
 
         /**
-         * Find the type of the value on the top of the stack before the given instruction. Only the linear code in the
-         * same block is inspected.
+         * Find the type of the value on the top of the stack before the given instruction. Only the code in the same
+         * block is inspected, nested blocks are skipped.
          *
          * @param instructions
          *            the instructions of the function
@@ -2151,8 +2152,27 @@ class BranchManager {
             int needed = 1;
             for( int i = idx - 1; i >= startIdx; i-- ) {
                 WasmInstruction instr = instructions.get( i );
-                if( instr.getType() == Type.Block || instr.getType() == Type.Jump ) {
-                    return null; // not linear code
+                if( instr.getType() == Type.Jump ) {
+                    continue; // only a marker
+                }
+                if( instr.getType() == Type.Block ) {
+                    switch( ((WasmBlockInstruction)instr).getOperation() ) {
+                        case END:
+                            // a nested block, its result type is already calculated
+                            i = findStartInstruction( instructions, i );
+                            if( i < startIdx ) {
+                                return null;
+                            }
+                            instr = instructions.get( i );
+                            break;
+                        case DROP:
+                        case BR_IF:
+                        case MONITOR_ENTER:
+                        case MONITOR_EXIT:
+                            break;
+                        default:
+                            return null; // the start of the same block or not reachable
+                    }
                 }
                 if( instr.getPushValueType() != null && --needed == 0 ) {
                     return instr.getPushValueType();
@@ -2160,6 +2180,39 @@ class BranchManager {
                 needed += instr.getPopCount();
             }
             return null;
+        }
+
+        /**
+         * Find the start instruction of a block.
+         *
+         * @param instructions
+         *            the instructions of the function
+         * @param idx
+         *            the index of the END instruction
+         * @return the index of the start or -1 if not found
+         */
+        private int findStartInstruction( List<WasmInstruction> instructions, int idx ) {
+            int depth = 0;
+            for( ; idx >= 0; idx-- ) {
+                WasmInstruction instr = instructions.get( idx );
+                if( instr.getType() == Type.Block ) {
+                    switch( ((WasmBlockInstruction)instr).getOperation() ) {
+                        case END:
+                            depth++;
+                            break;
+                        case IF:
+                        case BLOCK:
+                        case LOOP:
+                        case TRY_TABLE:
+                            if( --depth == 0 ) {
+                                return idx;
+                            }
+                            break;
+                        default:
+                    }
+                }
+            }
+            return -1;
         }
 
         /**
@@ -2178,6 +2231,17 @@ class BranchManager {
             }
             if( type1 == ValueType.eqref || type1.isSubTypeOf( type2 ) ) {
                 return type2;
+            }
+            if( type1 instanceof ArrayType && type2 instanceof ArrayType ) {
+                // Arrays with an equal parent have the same structure and are the same type in WebAssembly. With the parent we
+                // would lose the compatibility to an array of a common interface.
+                for( StructType t1 = (StructType)type1; t1.getParent() instanceof ArrayType; t1 = t1.getParent() ) {
+                    for( StructType t2 = (StructType)type2; t2.getParent() instanceof ArrayType; t2 = t2.getParent() ) {
+                        if( t1.getParent() == t2.getParent() ) {
+                            return t1;
+                        }
+                    }
+                }
             }
             if( type1 instanceof StructType ) {
                 for( StructType parent = ((StructType)type1).getParent(); parent != null; parent = parent.getParent() ) {
