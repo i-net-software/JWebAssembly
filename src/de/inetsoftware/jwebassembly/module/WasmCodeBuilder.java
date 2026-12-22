@@ -17,7 +17,6 @@ package de.inetsoftware.jwebassembly.module;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
@@ -834,6 +833,28 @@ public abstract class WasmCodeBuilder {
     }
 
     /**
+     * If the variable is overwritten in the last instructions, for example in the parameters of a.foo( a = b ).
+     * 
+     * @param slot
+     *            the slot of the variable
+     * @param idx
+     *            the index of the first instruction to check
+     * @return true, if there is a store to the variable
+     */
+    private boolean isOverwritten( int slot, int idx ) {
+        for( ; idx < instructions.size(); idx++ ) {
+            WasmInstruction instr = instructions.get( idx );
+            if( instr.getType() == Type.Local ) {
+                WasmLocalInstruction local = (WasmLocalInstruction)instr;
+                if( local.getSlot() == slot && local.getOperator() != VariableOperator.get ) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Add indirect call to the instruction.
      * 
      * @param indirectCall
@@ -848,18 +869,19 @@ public abstract class WasmCodeBuilder {
         StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions, count, javaCodePos );
         WasmInstruction instr = stackValue.instr;
         int varSlot = -1;
-        // if it is a GET to a local variable then we can use it
-        if( instr.getType() == Type.Local ) {
+        // if it is a GET to a local variable then we can use it. But not if the value can come from another branch.
+        if( instr.getType() == Type.Local && !stackValue.merged ) {
             WasmLocalInstruction local1 = (WasmLocalInstruction)instr;
-            if( local1.getOperator() == VariableOperator.get ) {
+            if( local1.getOperator() == VariableOperator.get && !isOverwritten( local1.getSlot(), stackValue.nextIdx ) ) {
                 varSlot = local1.getSlot();
             }
         }
         //alternate we need to create a new locale variable
         if( varSlot < 0 ) {
             varSlot = getTempVariable( indirectCall.getThisType(), instr.getCodePosition(), javaCodePos + 1 );
-            int idx = count == 1 ? instructions.size() : stackValue.idx + 1;
-            instructions.add( idx, new DupThis( indirectCall, varSlot, localVariables, instr.getCodePosition() + 1 ) );
+            int idx = count == 1 ? instructions.size() : stackValue.nextIdx;
+            int codePos = stackValue.merged ? stackValue.nextCodePos : instr.getCodePosition() + 1;
+            instructions.add( idx, new DupThis( indirectCall, varSlot, localVariables, codePos ) );
         }
         indirectCall.setVariableSlotOfThis( varSlot, localVariables );
         instructions.add( indirectCall );
@@ -1017,14 +1039,14 @@ public abstract class WasmCodeBuilder {
                 case GET_S:
                 case GET_U:
                     StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions, 2, javaCodePos );
-                    idx = stackValue.idx + 1;
-                    javaPos = stackValue.instr.getCodePosition();
+                    idx = stackValue.nextIdx;
+                    javaPos = stackValue.nextCodePos;
                     break;
                 case SET:
                     // TODO add also a StructOperator.CAST before SET to prevent a value in the array of wrong type like after GET
                     stackValue = StackInspector.findInstructionThatPushValue( instructions, 3, javaCodePos );
-                    idx = stackValue.idx + 1;
-                    javaPos = stackValue.instr.getCodePosition();
+                    idx = stackValue.nextIdx;
+                    javaPos = stackValue.nextCodePos;
                     break;
                 case LEN:
                     //TODO type is null
@@ -1159,40 +1181,21 @@ public abstract class WasmCodeBuilder {
                 functions.markAsNeeded( type.getLambdaMethod(), true );
                 String lambdaTypeName = type.getName();
 
-                // Create the instance of the synthetic lambda class and save the parameters in fields  
+                // Save the captured values from the stack into temp variables (reverse order, top of stack first)
                 ArrayList<NamedStorageType> paramFields = type.getParamFields();
                 int paramCount = paramFields.size();
-                if( paramCount == 0 ) {
-                    addStructInstruction( StructOperator.NEW_DEFAULT, lambdaTypeName, null, javaCodePos, lineNumber );
-                } else {
-                    // Lambda with parameters from the stack
-                    int idx = StackInspector.findInstructionThatPushValue( instructions, paramCount, javaCodePos ).idx;
-                    int pos = instructions.size();
-                    addStructInstruction( StructOperator.NEW_DEFAULT, lambdaTypeName, null, javaCodePos, lineNumber );
-                    boolean extraDup = !options.useGC();
-                    if( extraDup ) {
-                        // Bringing forward the DUP operation of the parameter loop to get a slot
-                        addDupInstruction( false, javaCodePos, lineNumber );
-                    }
-                    int slot = ((WasmLocalInstruction)findInstructionThatPushValue( 1, javaCodePos )).getSlot();
+                int[] paramSlots = new int[paramCount];
+                for( int i = paramCount - 1; i >= 0; i-- ) {
+                    paramSlots[i] = getTempVariable( paramFields.get( i ).getType(), javaCodePos, javaCodePos + 1 );
+                    instructions.add( new WasmLoadStoreInstruction( VariableOperator.set, paramSlots[i], localVariables, javaCodePos, lineNumber ) );
+                }
 
-                    // move the creating of the lambda instance before the parameters on the stack
-                    Collections.rotate( instructions.subList( idx, instructions.size() ), idx - pos );
-
-                    for( int i = 0; i < paramCount; i++ ) {
-                        NamedStorageType field = paramFields.get( i );
-                        if( i > 0 || !extraDup ) {
-                            idx = StackInspector.findInstructionThatPushValue( instructions, paramCount - i, javaCodePos ).idx;
-                            instructions.add( idx, new WasmLoadStoreInstruction( VariableOperator.get, slot, localVariables, javaCodePos, lineNumber ) );
-                        }
-                        pos = instructions.size();
-                        idx = paramCount - i - 1;
-                        idx = idx == 0 ? pos : StackInspector.findInstructionThatPushValue( instructions, idx, javaCodePos ).idx;
-                        addStructInstruction( StructOperator.SET, lambdaTypeName, field, javaCodePos, lineNumber );
-                        if( idx < pos ) {
-                            Collections.rotate( instructions.subList( idx, instructions.size() ), idx - pos );
-                        }
-                    }
+                // Create the instance of the synthetic lambda class and save the captured values in fields
+                addStructInstruction( StructOperator.NEW_DEFAULT, lambdaTypeName, null, javaCodePos, lineNumber );
+                for( int i = 0; i < paramCount; i++ ) {
+                    addDupInstruction( false, javaCodePos, lineNumber );
+                    instructions.add( new WasmLoadStoreInstruction( VariableOperator.get, paramSlots[i], localVariables, javaCodePos, lineNumber ) );
+                    addStructInstruction( StructOperator.SET, lambdaTypeName, paramFields.get( i ), javaCodePos, lineNumber );
                 }
                 return;
 

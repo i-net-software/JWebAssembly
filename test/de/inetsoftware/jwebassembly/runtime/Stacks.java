@@ -28,7 +28,7 @@ import de.inetsoftware.jwebassembly.api.annotation.Export;
 public class Stacks extends AbstractBaseTest {
 
     @ClassRule
-    public static WasmRule rule = new WasmRule( TestClass.class, Node.class );
+    public static WasmRule rule = new WasmRule( TestClass.class, Node.class, Foo.class, Base.class, Sub.class, Sub2.class );
 
     public Stacks( ScriptEngine script, String method, Object[] params ) {
         super( rule, script, method, params );
@@ -46,6 +46,18 @@ public class Stacks extends AbstractBaseTest {
             addParam( list, script, "dupConditionObject" );
             addParam( list, script, "dup2Condition" );
             addParam( list, script, "dup2ConditionArray" );
+            addParam( list, script, "callConditionLocal" );
+            addParam( list, script, "callConditionNoParam" );
+            addParam( list, script, "callConditionNew" );
+            addParam( list, script, "callConditionNested" );
+            addParam( list, script, "callConditionInterface" );
+            addParam( list, script, "callOverwriteThis" );
+            addParam( list, script, "arrayConditionGet" );
+            addParam( list, script, "arrayConditionSet" );
+            addParam( list, script, "arrayConditionLength" );
+            addParam( list, script, "lambdaCaptureCall" );
+            addParam( list, script, "lambdaCaptureTypes" );
+            addParam( list, script, "lambdaConditionCapture" );
             addParam( list, script, "dupNullLocal" );
             addParam( list, script, "dupNullField" );
             addParam( list, script, "dupNullArray" );
@@ -226,9 +238,196 @@ public class Stacks extends AbstractBaseTest {
         static int dup2ConditionArray() {
             return chooseArray( true ) * 1000 + chooseArray( false );
         }
+
+        private static int callVirtual( boolean first ) {
+            Base a = new Base();
+            Base b = new Sub();
+            return (first ? a : b).foo( 1 );
+        }
+
+        /** THIS of a virtual call comes from a condition with local variables */
+        @Export
+        static int callConditionLocal() {
+            return callVirtual( true ) * 100 + callVirtual( false );
+        }
+
+        private static int callVirtualNoParam( boolean first ) {
+            Base a = new Base();
+            Base b = new Sub();
+            return (first ? a : b).bar();
+        }
+
+        /** THIS is the only parameter of the virtual call */
+        @Export
+        static int callConditionNoParam() {
+            return callVirtualNoParam( true ) * 100 + callVirtualNoParam( false );
+        }
+
+        private static int callVirtualNew( boolean first ) {
+            return (first ? new Base() : new Sub()).foo( 1 );
+        }
+
+        /** THIS comes from a condition with new instances */
+        @Export
+        static int callConditionNew() {
+            return callVirtualNew( true ) * 100 + callVirtualNew( false );
+        }
+
+        private static int callVirtualNested( int select, boolean param ) {
+            Base a = new Base();
+            Base b = new Sub();
+            Base c = new Sub2();
+            return (select == 0 ? a : select == 1 ? b : c).foo( param ? 1 : 2 ) * 100 //
+                            + (select < 2 ? select == 0 ? a : b : c).foo( param ? 1 : 2 );
+        }
+
+        /** nested conditions for THIS and a condition for the parameter */
+        @Export
+        static int callConditionNested() {
+            int result = 0;
+            for( int i = 0; i < 3; i++ ) {
+                result = result * 7 + callVirtualNested( i, true );
+                result = result * 7 + callVirtualNested( i, false );
+            }
+            return result;
+        }
+
+        private static int callInterface( boolean first ) {
+            Foo a = new Base();
+            Foo b = new Sub();
+            return (first ? a : b).foo( 1 ) * 10 + (first ? new Sub2() : b).foo( 1 );
+        }
+
+        /** THIS of an interface call comes from a condition */
+        @Export
+        static int callConditionInterface() {
+            return callInterface( true ) * 1000 + callInterface( false );
+        }
+
+        /** the variable of THIS is overwritten in the parameters */
+        @Export
+        static int callOverwriteThis() {
+            Base a = new Base();
+            Base b = new Sub();
+            return a.foo( (a = b) == b ? 1 : 2 ) * 100 + a.foo( 1 );
+        }
+
+        private static int arrayGet( boolean first, int idx ) {
+            int[] a = { 1, 2 };
+            int[] b = { 3, 4 };
+            String[] c = { "a", "bb" };
+            String[] d = { "ccc", "dddd" };
+            return (first ? a : b)[idx] * 10 + (first ? c : d)[idx].length();
+        }
+
+        /** the array comes from a condition */
+        @Export
+        static int arrayConditionGet() {
+            return arrayGet( true, 0 ) * 100 + arrayGet( false, 1 );
+        }
+
+        private static int arraySet( boolean first, int idx ) {
+            int[] a = { 1, 2 };
+            int[] b = { 3, 4 };
+            Node[] c = new Node[2];
+            Node[] d = new Node[2];
+            (first ? a : b)[idx] = 5;
+            (first ? c : d)[first ? idx : 0] = first ? new Node() : c[0];
+            return a[0] * 1000 + a[1] * 100 + b[0] * 10 + b[1] + (c[idx] == null ? 0 : 10000) + (d[0] == null ? 0 : 20000);
+        }
+
+        /** store into an array that comes from a condition */
+        @Export
+        static int arrayConditionSet() {
+            return arraySet( true, 0 ) * 10 + arraySet( false, 1 );
+        }
+
+        private static int arrayLength( boolean first ) {
+            int[] a = { 1, 2 };
+            int[] b = { 3 };
+            return (first ? a : b).length;
+        }
+
+        @Export
+        static int arrayConditionLength() {
+            return arrayLength( true ) * 10 + arrayLength( false );
+        }
+
+        private static int lambdaCapture( boolean first ) {
+            int x = 1;
+            int y = 2;
+            Base a = new Base();
+            Base b = new Sub();
+            Base c = first ? a : b;
+            Foo foo1 = (first ? a : b)::foo;
+            int z = first ? x : y;
+            Foo foo2 = p -> c.foo( p ) + z;
+            return foo1.foo( 1 ) * 100 + foo2.foo( 1 );
+        }
+
+        private static Base create( int count ) {
+            return count == 0 ? new Base() : new Sub();
+        }
+
+        private static Foo createLambda( byte b, char c, boolean z, long l, double d, Base base, String str ) {
+            return x -> x + b + c + (z ? 1 : 0) + (int)l + (int)d + base.foo( 1 ) + str.length();
+        }
+
+        /** the captured value of a method reference is the result of a call */
+        @Export
+        static int lambdaCaptureCall() {
+            Foo foo = create( 1 )::foo;
+            return foo.foo( 1 );
+        }
+
+        /** captured values with different types */
+        @Export
+        static int lambdaCaptureTypes() {
+            return createLambda( (byte)-3, 'a', true, 1000L, 20000.5, create( 1 ), "abc" ).foo( 1 );
+        }
+
+        /** the captured value of a method reference comes from a condition */
+        @Export
+        static int lambdaConditionCapture() {
+            return lambdaCapture( true ) * 10000 + lambdaCapture( false );
+        }
     }
 
     static class Node {
         Node next;
+    }
+
+    interface Foo {
+        int foo( int x );
+    }
+
+    static class Base implements Foo {
+        @Override
+        public int foo( int x ) {
+            return x + 10;
+        }
+
+        int bar() {
+            return 11;
+        }
+    }
+
+    static class Sub extends Base {
+        @Override
+        public int foo( int x ) {
+            return x + 20;
+        }
+
+        @Override
+        int bar() {
+            return 22;
+        }
+    }
+
+    static class Sub2 extends Base {
+        @Override
+        public int foo( int x ) {
+            return x + 30;
+        }
     }
 }

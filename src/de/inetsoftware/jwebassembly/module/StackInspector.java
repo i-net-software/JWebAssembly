@@ -1,5 +1,5 @@
 /*
-   Copyright 2020 - 2021 Volker Berlin (i-net software)
+   Copyright 2020 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -60,6 +60,8 @@ class StackInspector {
                 StackValue el = new StackValue();
                 el.idx = i;
                 el.instr = instr;
+                el.nextIdx = i + 1;
+                el.nextCodePos = instr.getCodePosition();
                 stack.push( el );
             }
             if( instr.getType() == Type.Jump ) {
@@ -72,6 +74,13 @@ class StackInspector {
                     } else if( jumpPos > instr.getCodePosition() ) {
                         while( ++i < size && jumpPos > instructions.get( i ).getCodePosition() ) {
                             //nothing
+                        }
+                        StackValue el = stack.peek();
+                        if( el != null ) {
+                            // a conditional operator, the value of the other branches is on the stack at the jump target
+                            el.nextIdx = i;
+                            el.nextCodePos = jumpPos;
+                            el.merged = true;
                         }
                         i--; // we are on the right position but the loop increment
                     }
@@ -101,6 +110,18 @@ class StackInspector {
 
         /** the instruction that push the stack value */
         WasmInstruction instr;
+
+        /** the first instruction index at which the value is on the stack, for a merged value after all branches */
+        int             nextIdx;
+
+        /** the code position for an instruction that is inserted at nextIdx */
+        int             nextCodePos;
+
+        /**
+         * If the value can come from different branches like condition ? a : b. The instruction is only from the first
+         * branch.
+         */
+        boolean         merged;
     }
 
     /**
