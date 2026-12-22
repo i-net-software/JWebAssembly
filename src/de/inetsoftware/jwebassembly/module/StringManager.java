@@ -1,5 +1,5 @@
 /*
-   Copyright 2019 - 2022 Volker Berlin (i-net software)
+   Copyright 2019 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -33,6 +33,11 @@ import de.inetsoftware.jwebassembly.wasm.ValueType;
  * @author Volker Berlin
  */
 public class StringManager extends LinkedHashMap<String, Integer> {
+
+    private static final String CLASS_NAME            = "de/inetsoftware/jwebassembly/module/nativecode/StringTable";
+
+    /** the signature name of the placeholder StringTable.stringsMemoryOffset() */
+    static final String         OFFSET_SIGNATURE_NAME = CLASS_NAME + ".stringsMemoryOffset()I";
 
     private FunctionName    stringConstantFunction;
 
@@ -74,19 +79,27 @@ public class StringManager extends LinkedHashMap<String, Integer> {
     @Nonnull
     FunctionName getStringConstantFunction() {
         if( stringConstantFunction == null ) {
-            stringConstantFunction = new FunctionName( "de/inetsoftware/jwebassembly/module/nativecode/StringTable.stringConstant(I)Ljava/lang/String;" );
-            // register the function stringsMemoryOffset() as synthetic function
-            WatCodeSyntheticFunctionName offsetFunction =
-                            new WatCodeSyntheticFunctionName( "de/inetsoftware/jwebassembly/module/nativecode/StringTable", "stringsMemoryOffset", "()I", "", null, ValueType.i32 ) {
-                                protected String getCode() {
-                                    return "i32.const " + stringMemoryOffset;
-                                }
-                            };
-            functions.markAsNeededAndReplaceIfExists( offsetFunction );
+            stringConstantFunction = new FunctionName( CLASS_NAME + ".stringConstant(I)Ljava/lang/String;" );
             functions.markAsNeeded( stringConstantFunction, false );
         }
 
         return stringConstantFunction;
+    }
+
+    /**
+     * Create the implementation of the placeholder StringTable.stringsMemoryOffset(). The offset is known after
+     * {@link #prepareFinish(ModuleWriter)}.
+     * 
+     * @return the function
+     */
+    @Nonnull
+    SyntheticFunctionName createOffsetFunction() {
+        return new WatCodeSyntheticFunctionName( CLASS_NAME, "stringsMemoryOffset", "()I", "", null, ValueType.i32 ) {
+            @Override
+            protected String getCode() {
+                return "i32.const " + stringMemoryOffset;
+            }
+        };
     }
 
     /**

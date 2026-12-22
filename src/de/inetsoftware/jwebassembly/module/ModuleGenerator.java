@@ -301,6 +301,12 @@ public class ModuleGenerator {
                 functions.markAsNeededAndReplaceIfExists( superClass );
                 next = superClass;
             }
+            if( !(next instanceof SyntheticFunctionName) && StringManager.OFFSET_SIGNATURE_NAME.equals( next.signatureName ) ) {
+                // used from StringTable.stringConstant(), this is also called for class names without any string constant in the code
+                SyntheticFunctionName offsetFunction = strings.createOffsetFunction();
+                functions.markAsNeededAndReplaceIfExists( offsetFunction );
+                next = offsetFunction;
+            }
             if( next instanceof SyntheticFunctionName ) {
                 SyntheticFunctionName synth = (SyntheticFunctionName)next;
                 if( synth.hasWasmCode() ) {
