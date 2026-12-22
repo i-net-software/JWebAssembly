@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Set;
 
 import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 
 import de.inetsoftware.classparser.FieldInfo;
 import de.inetsoftware.jwebassembly.WasmException;
@@ -33,7 +32,6 @@ import de.inetsoftware.jwebassembly.module.StackInspector.StackValue;
 import de.inetsoftware.jwebassembly.module.TypeManager.StructType;
 import de.inetsoftware.jwebassembly.module.WasmInstruction.Type;
 import de.inetsoftware.jwebassembly.wasm.AnyType;
-import de.inetsoftware.jwebassembly.wasm.ArrayType;
 import de.inetsoftware.jwebassembly.wasm.NamedStorageType;
 import de.inetsoftware.jwebassembly.wasm.StructOperator;
 import de.inetsoftware.jwebassembly.wasm.ValueType;
@@ -540,7 +538,7 @@ class UnsafeManager {
         FieldInfo fieldInfo = classFileLoader.get( state.typeName ).getField( state.fieldName );
         NamedStorageType fieldName = new NamedStorageType( state.typeName, fieldInfo, types );
         types.valueOf( state.typeName ).useFieldName( fieldName );
-        state.fieldType = fieldName.getType();
+        state.fieldType = fieldInfo.getType();
     }
 
     /**
@@ -1034,7 +1032,7 @@ class UnsafeManager {
                                     // we are in the scan phase. The static code was not scanned yet.
                                     return "";
                                 }
-                                return getVarHandleCode( state, name, paramTypes, callInst.getPushValueType() );
+                                return getVarHandleCode( state, name );
                             }
                         };
         functions.markAsNeeded( func, false );
@@ -1064,24 +1062,29 @@ class UnsafeManager {
      *            the target of the VarHandle
      * @param name
      *            the access method of the VarHandle
-     * @param paramTypes
-     *            the types of the parameters of the call including the VarHandle
-     * @param returnType
-     *            the type of the return value of the call or null if void
      * @return the WAT code
      */
     @Nonnull
-    private String getVarHandleCode( @Nonnull UnsafeState state, @Nonnull FunctionName name, AnyType[] paramTypes, @Nullable AnyType returnType ) {
+    private String getVarHandleCode( @Nonnull UnsafeState state, @Nonnull FunctionName name ) {
+        // the Java signatures of the parameters, the first is the target. The AnyType has not the difference between int and char.
+        List<String> params = new ArrayList<>();
+        ValueTypeParser parser = new ValueTypeParser( name.signature, types );
+        for( int idx = parser.getIndex(); parser.next() != null; idx = parser.getIndex() ) {
+            params.add( name.signature.substring( idx, parser.getIndex() ) );
+        }
+        String returnType = name.signature.substring( parser.getIndex() );
+
         boolean isArray = state.fieldName == null;
-        int value = isArray ? 3 : 2; // the index of the first value parameter
-        StructType targetType = types.valueOf( state.typeName );
-        AnyType fieldType = isArray ? ((ArrayType)targetType).getArrayType() : state.fieldType;
-        String target = "local.get 1" + convert( paramTypes[1], targetType, name ) + (isArray ? " local.get 2" : "");
+        int value = isArray ? 2 : 1; // the index of the first value parameter
+        String fieldSignature = isArray ? state.typeName.substring( 1 ) : state.fieldType;
+        AnyType fieldType = new ValueTypeParser( fieldSignature, types ).next();
+        String targetSignature = isArray ? state.typeName : 'L' + state.typeName + ';';
+        String target = "local.get 1" + convert( params.get( 0 ), targetSignature, name ) + (isArray ? " local.get 2" + convert( params.get( 1 ), "I", name ) : "");
         String load = target + (isArray ? " array.get " + state.typeName : " struct.get " + state.typeName + ' ' + state.fieldName);
         String store = isArray ? " array.set " + state.typeName : " struct.set " + state.typeName + ' ' + state.fieldName;
         // the values after the target, converted to the type of the field
-        String value1 = paramTypes.length > value ? " local.get " + value + convert( paramTypes[value], fieldType, name ) : "";
-        String value2 = paramTypes.length > value + 1 ? " local.get " + (value + 1) + convert( paramTypes[value + 1], fieldType, name ) : "";
+        String value1 = params.size() > value ? " local.get " + (value + 1) + convert( params.get( value ), fieldSignature, name ) : "";
+        String value2 = params.size() > value + 1 ? " local.get " + (value + 2) + convert( params.get( value + 1 ), fieldSignature, name ) : "";
 
         String methodName = name.methodName;
         if( methodName.endsWith( "Acquire" ) || methodName.endsWith( "Release" ) ) {
@@ -1090,7 +1093,7 @@ class UnsafeManager {
 
         // the result is the value of the field, only the compareAndSet methods return a boolean
         boolean isBooleanResult = methodName.startsWith( "compareAndSet" ) || methodName.startsWith( "weakCompareAndSet" );
-        String returnValue = isBooleanResult ? " return" : convert( fieldType, returnType, name ) + " return";
+        String returnValue = isBooleanResult ? " return" : convert( fieldSignature, returnType, name ) + " return";
 
         switch( methodName ) {
             case "get":
@@ -1145,58 +1148,103 @@ class UnsafeManager {
 
     /**
      * Create the WAT code to convert the value on the stack from one type to another type. This is the conversion of
-     * MethodHandle.asType() which is used if the types at the call of a VarHandle are different to its own types.
+     * MethodHandle.asType() which is used if the types at the call of a VarHandle are different to its own types. There
+     * is one difference, an object with an unknown type (for example Object) must have exactly the box type of the
+     * primitive type. Java allows here also a smaller type like Integer for a long.
      *
      * @param from
-     *            the type of the value on the stack
+     *            the Java signature of the type of the value on the stack
      * @param to
-     *            the needed type or null if void
+     *            the Java signature of the needed type, can be void
      * @param name
      *            the access method of the VarHandle, for the error message
      * @return the code, empty if no conversion is needed
      */
     @Nonnull
-    private String convert( @Nonnull AnyType from, @Nullable AnyType to, @Nonnull FunctionName name ) {
-        if( to == null || from == to ) {
+    private String convert( @Nonnull String from, @Nonnull String to, @Nonnull FunctionName name ) {
+        if( "V".equals( to ) || from.equals( to ) ) {
             return "";
         }
-        if( from.isRefType() != to.isRefType() ) {
-            throw new WasmException( "Boxing of values is not supported for VarHandle, use a cast to the exact type: " + name.signatureName, -1 );
-        }
-        if( from.isRefType() ) {
-            if( !(to instanceof StructType) || to == types.valueOf( "java/lang/Object" ) || from.isSubTypeOf( to ) ) {
+        boolean isFromPrimitive = from.length() == 1;
+        boolean isToPrimitive = to.length() == 1;
+        AnyType fromType = new ValueTypeParser( from, types ).next();
+        AnyType toType = new ValueTypeParser( to, types ).next();
+
+        if( isFromPrimitive && isToPrimitive ) {
+            if( fromType == toType ) {
                 return "";
             }
-            return " ref.cast " + ((StructType)to).getName();
+            // Java allows only widening conversions
+            switch( (ValueType)toType ) {
+                case i64:
+                    if( fromType == ValueType.i32 ) {
+                        return " i64.extend_i32_s";
+                    }
+                    break;
+                case f32:
+                    if( fromType != ValueType.f64 ) {
+                        return fromType == ValueType.i64 ? " f32.convert_i64_s" : " f32.convert_i32_s";
+                    }
+                    break;
+                case f64:
+                    return fromType == ValueType.f32 ? " f64.promote_f32" : fromType == ValueType.i64 ? " f64.convert_i64_s" : " f64.convert_i32_s";
+                default:
+            }
+        } else if( isFromPrimitive ) {
+            // boxing
+            String box = getBoxType( from );
+            if( convert( box, to, name ).isEmpty() ) {
+                return " call $" + box.substring( 1, box.length() - 1 ) + ".valueOf(" + from + ')' + box;
+            }
+        } else if( isToPrimitive ) {
+            // unboxing
+            for( char primitive : "ZBCSIJFD".toCharArray() ) {
+                String box = getBoxType( String.valueOf( primitive ) );
+                if( from.equals( box ) ) {
+                    return " struct.get " + box.substring( 1, box.length() - 1 ) + " value" + convert( String.valueOf( primitive ), to, name );
+                }
+            }
+            // the type is only known at runtime
+            String box = getBoxType( to );
+            return convert( from, box, name ) + convert( box, to, name );
+        } else {
+            if( !(toType instanceof StructType) || toType == types.valueOf( "java/lang/Object" ) || fromType.isSubTypeOf( toType ) ) {
+                return "";
+            }
+            return " ref.cast " + ((StructType)toType).getName();
         }
-        ValueType fromType = getStackType( from );
-        ValueType toType = getStackType( to );
-        if( fromType == toType ) {
-            return "";
-        }
-        // Java allows only widening conversions
-        switch( toType ) {
-            case i64:
-                return " i64.extend_i32_s";
-            case f32:
-                return fromType == ValueType.i64 ? " f32.convert_i64_s" : " f32.convert_i32_s";
-            case f64:
-                return fromType == ValueType.f32 ? " f64.promote_f32" : fromType == ValueType.i64 ? " f64.convert_i64_s" : " f64.convert_i32_s";
-            default:
-                throw new WasmException( "Unsupported conversion from " + from + " to " + to + ": " + name.signatureName, -1 );
-        }
+        throw new WasmException( "Unsupported conversion from " + from + " to " + to + ": " + name.signatureName, -1 );
     }
 
     /**
-     * Get the type of a primitive value on the stack.
+     * Get the box type of a primitive type.
      *
-     * @param type
-     *            the type of a field or parameter, for example i8 or bool
-     * @return i32, i64, f32 or f64
+     * @param primitive
+     *            the Java signature of the primitive type, for example "I"
+     * @return the Java signature of the class, for example "Ljava/lang/Integer;"
      */
     @Nonnull
-    private static ValueType getStackType( @Nonnull AnyType type ) {
-        return type == ValueType.i64 || type == ValueType.f32 || type == ValueType.f64 ? (ValueType)type : ValueType.i32;
+    private static String getBoxType( @Nonnull String primitive ) {
+        switch( primitive ) {
+            case "Z":
+                return "Ljava/lang/Boolean;";
+            case "B":
+                return "Ljava/lang/Byte;";
+            case "C":
+                return "Ljava/lang/Character;";
+            case "S":
+                return "Ljava/lang/Short;";
+            case "I":
+                return "Ljava/lang/Integer;";
+            case "J":
+                return "Ljava/lang/Long;";
+            case "F":
+                return "Ljava/lang/Float;";
+            case "D":
+                return "Ljava/lang/Double;";
+            default:
+                throw new IllegalArgumentException( primitive );
+        }
     }
 
     /**
@@ -1223,7 +1271,7 @@ class UnsafeManager {
                         + ' ' + target //
                         + ' ' + load //
                         + value //
-                        + ' ' + getStackType( type ) + '.' + operation //
+                        + ' ' + type + '.' + operation //
                         + store;
     }
 
@@ -1250,7 +1298,7 @@ class UnsafeManager {
         if( type == ValueType.f64 ) {
             return load + " i64.reinterpret_f64" + value + " i64.reinterpret_f64 i64.eq";
         }
-        return load + value + ' ' + getStackType( type ) + ".eq";
+        return load + value + ' ' + type + ".eq";
     }
 
     /**
@@ -1261,7 +1309,7 @@ class UnsafeManager {
 
         String typeName;
 
-        /** the type of the field, null for an array */
-        AnyType fieldType;
+        /** the Java signature of the field type, null for an array */
+        String fieldType;
     }
 }

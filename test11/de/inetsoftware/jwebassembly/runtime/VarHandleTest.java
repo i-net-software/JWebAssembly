@@ -64,6 +64,11 @@ public class VarHandleTest extends AbstractBaseTest {
             addParam( list, script, "convertPrimitives" );
             addParam( list, script, "convertReturn" );
             addParam( list, script, "convertArray" );
+            addParam( list, script, "boxingResult" );
+            addParam( list, script, "boxingValue" );
+            addParam( list, script, "unboxingResult" );
+            addParam( list, script, "unboxingValue" );
+            addParam( list, script, "boxingArray" );
             addParam( list, script, "fences" );
         }
         rule.setTestParameters( list );
@@ -89,6 +94,12 @@ public class VarHandleTest extends AbstractBaseTest {
 
         private static final VarHandle STR_ARRAY  = MethodHandles.arrayElementVarHandle( String[].class );
 
+        private static final VarHandle CHAR;
+
+        private static final VarHandle BYTE;
+
+        private static final VarHandle INTEGER;
+
         private static final VarHandle INT_ARRAY  = MethodHandles.arrayElementVarHandle( int[].class );
 
         private static final VarHandle LONG_ARRAY = MethodHandles.arrayElementVarHandle( long[].class );
@@ -105,6 +116,9 @@ public class VarHandleTest extends AbstractBaseTest {
                 DOUBLE = l.findVarHandle( TestData.class, "d", double.class );
                 BOOL = l.findVarHandle( TestData.class, "b", boolean.class );
                 OBJ = l.findVarHandle( TestData.class, "obj", Object.class );
+                CHAR = l.findVarHandle( TestData.class, "c", char.class );
+                BYTE = l.findVarHandle( TestData.class, "by", byte.class );
+                INTEGER = l.findVarHandle( TestData.class, "integer", Integer.class );
             } catch( ReflectiveOperationException e ) {
                 throw new ExceptionInInitializerError( e );
             }
@@ -342,6 +356,82 @@ public class VarHandleTest extends AbstractBaseTest {
             return ((String)a).length() + 10 * (b.length() + 10 * (((String)objects[1]).length() + 10 * (int)longs[1]));
         }
 
+        /** a primitive field but the caller expects an object */
+        @Export
+        static double boxingResult() {
+            TestData data = new TestData();
+            data.i = 5;
+            data.l = 6;
+            data.f = 7.5F;
+            data.d = 8.5;
+            data.b = true;
+            data.c = 'a';
+            data.by = -9;
+            Object i = INT.get( data );
+            Number l = (Number)LONG.getAndAdd( data, 1L );
+            Float f = (Float)FLOAT.getAndSet( data, 1F );
+            Object d = DOUBLE.get( data );
+            Object b = BOOL.get( data );
+            Object c = CHAR.get( data );
+            Object by = BYTE.get( data );
+            return (Integer)i + l.intValue() * 10 + f * 100 + (Double)d * 1000 + ((Boolean)b ? 10000 : 0) + ((Character)c) * 100000 + (Byte)by * 0.125;
+        }
+
+        /** a field with an object but the caller use primitive values */
+        @Export
+        static int boxingValue() {
+            TestData data = new TestData();
+            OBJ.set( data, 'b' );
+            boolean isChar = data.obj instanceof Character;
+            OBJ.set( data, true );
+            boolean isBoolean = data.obj instanceof Boolean;
+            OBJ.set( data, 12 );
+            boolean ok = OBJ.compareAndSet( data, 12, 13 );
+            INTEGER.set( data, 14 );
+            return (isChar ? 1 : 0) + (isBoolean ? 2 : 0) + (ok ? 4 : 0) + (Integer)data.obj * 10 + data.integer * 1000;
+        }
+
+        /** a field with an object but the caller expects a primitive value */
+        @Export
+        static double unboxingResult() {
+            TestData data = new TestData();
+            data.integer = 5;
+            int a = (int)INTEGER.get( data );
+            long b = (long)INTEGER.getAndSet( data, 6 );
+            double c = (double)INTEGER.get( data );
+            data.obj = 7.5;
+            double d = (double)OBJ.get( data );
+            data.obj = 'c';
+            char e = (char)OBJ.get( data );
+            return a + b * 10 + c * 100 + d * 1000 + e * 10000;
+        }
+
+        /** a primitive field but the caller has an object */
+        @Export
+        static double unboxingValue() {
+            TestData data = new TestData();
+            Integer i = 3;
+            Object obj = 4;
+            Character c = 'd';
+            INT.set( data, i );
+            boolean ok = INT.compareAndSet( data, i, obj );
+            LONG.set( data, i );
+            DOUBLE.set( data, c );
+            BOOL.set( data, (Object)true );
+            BYTE.set( data, (Object)(byte)-5 );
+            return (ok ? 1 : 0) + data.i * 10 + data.l * 100 + data.d * 1000 + (data.b ? 1000000 : 0) + data.by * 0.125;
+        }
+
+        @Export
+        static int boxingArray() {
+            Object[] objects = new Object[2];
+            OBJ_ARRAY.set( objects, 1, 5 );
+            int a = (int)OBJ_ARRAY.get( objects, 1 );
+            int[] ints = { 1, 2 };
+            Object b = INT_ARRAY.getAndAdd( ints, 0, (Integer)a );
+            return a + (Integer)b * 10 + ints[0] * 100;
+        }
+
         @Export
         static int fences() {
             VarHandle.fullFence();
@@ -367,5 +457,11 @@ public class VarHandleTest extends AbstractBaseTest {
         boolean b;
 
         Object  obj;
+
+        char    c;
+
+        byte    by;
+
+        Integer integer;
     }
 }
