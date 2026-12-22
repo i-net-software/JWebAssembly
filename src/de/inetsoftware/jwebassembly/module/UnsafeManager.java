@@ -25,12 +25,15 @@ import java.util.List;
 import java.util.Set;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 import de.inetsoftware.classparser.FieldInfo;
 import de.inetsoftware.jwebassembly.WasmException;
 import de.inetsoftware.jwebassembly.module.StackInspector.StackValue;
+import de.inetsoftware.jwebassembly.module.TypeManager.StructType;
 import de.inetsoftware.jwebassembly.module.WasmInstruction.Type;
 import de.inetsoftware.jwebassembly.wasm.AnyType;
+import de.inetsoftware.jwebassembly.wasm.ArrayType;
 import de.inetsoftware.jwebassembly.wasm.NamedStorageType;
 import de.inetsoftware.jwebassembly.wasm.StructOperator;
 import de.inetsoftware.jwebassembly.wasm.ValueType;
@@ -537,6 +540,7 @@ class UnsafeManager {
         FieldInfo fieldInfo = classFileLoader.get( state.typeName ).getField( state.fieldName );
         NamedStorageType fieldName = new NamedStorageType( state.typeName, fieldInfo, types );
         types.valueOf( state.typeName ).useFieldName( fieldName );
+        state.fieldType = fieldName.getType();
     }
 
     /**
@@ -1030,7 +1034,7 @@ class UnsafeManager {
                                     // we are in the scan phase. The static code was not scanned yet.
                                     return "";
                                 }
-                                return getVarHandleCode( state, name, paramTypes );
+                                return getVarHandleCode( state, name, paramTypes, callInst.getPushValueType() );
                             }
                         };
         functions.markAsNeeded( func, false );
@@ -1052,6 +1056,9 @@ class UnsafeManager {
      * the object (field access) or the array and the index (array access), and then the values of the access method.
      * WebAssembly is single threaded, that the memory order of the access modes (plain, opaque, acquire/release,
      * volatile) is not relevant.
+     * <p>
+     * The signature of the call is polymorphic. It has the static types of the caller, which can be different to the types
+     * of the object and the field. Like in Java the values are converted.
      *
      * @param state
      *            the target of the VarHandle
@@ -1059,38 +1066,49 @@ class UnsafeManager {
      *            the access method of the VarHandle
      * @param paramTypes
      *            the types of the parameters of the call including the VarHandle
+     * @param returnType
+     *            the type of the return value of the call or null if void
      * @return the WAT code
      */
     @Nonnull
-    private static String getVarHandleCode( @Nonnull UnsafeState state, @Nonnull FunctionName name, AnyType[] paramTypes ) {
+    private String getVarHandleCode( @Nonnull UnsafeState state, @Nonnull FunctionName name, AnyType[] paramTypes, @Nullable AnyType returnType ) {
         boolean isArray = state.fieldName == null;
         int value = isArray ? 3 : 2; // the index of the first value parameter
-        String target = isArray ? "local.get 1 local.get 2" : "local.get 1";
+        StructType targetType = types.valueOf( state.typeName );
+        AnyType fieldType = isArray ? ((ArrayType)targetType).getArrayType() : state.fieldType;
+        String target = "local.get 1" + convert( paramTypes[1], targetType, name ) + (isArray ? " local.get 2" : "");
         String load = target + (isArray ? " array.get " + state.typeName : " struct.get " + state.typeName + ' ' + state.fieldName);
         String store = isArray ? " array.set " + state.typeName : " struct.set " + state.typeName + ' ' + state.fieldName;
+        // the values after the target, converted to the type of the field
+        String value1 = paramTypes.length > value ? " local.get " + value + convert( paramTypes[value], fieldType, name ) : "";
+        String value2 = paramTypes.length > value + 1 ? " local.get " + (value + 1) + convert( paramTypes[value + 1], fieldType, name ) : "";
 
         String methodName = name.methodName;
         if( methodName.endsWith( "Acquire" ) || methodName.endsWith( "Release" ) ) {
             methodName = methodName.substring( 0, methodName.length() - 7 );
         }
 
+        // the result is the value of the field, only the compareAndSet methods return a boolean
+        boolean isBooleanResult = methodName.startsWith( "compareAndSet" ) || methodName.startsWith( "weakCompareAndSet" );
+        String returnValue = isBooleanResult ? " return" : convert( fieldType, returnType, name ) + " return";
+
         switch( methodName ) {
             case "get":
             case "getVolatile":
             case "getOpaque":
-                return load + " return";
+                return load + returnValue;
 
             case "set":
             case "setVolatile":
             case "setOpaque":
-                return target + " local.get " + value + store;
+                return target + value1 + store;
 
             case "compareAndSet":
             case "weakCompareAndSet":
             case "weakCompareAndSetPlain":
-                return compare( load, value, paramTypes[value] ) //
+                return compare( load, value1, fieldType ) //
                                 + " if" //
-                                + "   " + target + " local.get " + (value + 1) + store //
+                                + "   " + target + value2 + store //
                                 + "   i32.const 1" //
                                 + "   return" //
                                 + " end" //
@@ -1099,35 +1117,91 @@ class UnsafeManager {
 
             case "compareAndExchange":
                 // if equals then the expected value is also the old value
-                return compare( load, value, paramTypes[value] ) //
+                return compare( load, value1, fieldType ) //
                                 + " if" //
-                                + "   " + target + " local.get " + (value + 1) + store //
-                                + "   local.get " + value //
-                                + "   return" //
+                                + "   " + target + value2 + store //
+                                + value1 //
+                                + returnValue //
                                 + " end " //
                                 + load //
-                                + " return";
+                                + returnValue;
 
             case "getAndSet":
                 return load //
-                                + ' ' + target + " local.get " + value + store //
-                                + " return";
+                                + ' ' + target + value1 + store //
+                                + returnValue;
 
             case "getAndAdd":
-                return getAndOperation( "add", load, target, store, value, paramTypes );
+                return getAndOperation( "add", load, target, store, value1, fieldType ) + returnValue;
             case "getAndBitwiseOr":
-                return getAndOperation( "or", load, target, store, value, paramTypes );
+                return getAndOperation( "or", load, target, store, value1, fieldType ) + returnValue;
             case "getAndBitwiseAnd":
-                return getAndOperation( "and", load, target, store, value, paramTypes );
+                return getAndOperation( "and", load, target, store, value1, fieldType ) + returnValue;
             case "getAndBitwiseXor":
-                return getAndOperation( "xor", load, target, store, value, paramTypes );
+                return getAndOperation( "xor", load, target, store, value1, fieldType ) + returnValue;
         }
         throw new WasmException( "Unsupported VarHandle method: " + name.signatureName, -1 );
     }
 
     /**
-     * Create the WAT code for getAndAdd and getAndBitwiseXXX. It returns the old value and save the result of the
-     * operation of the old and the parameter value.
+     * Create the WAT code to convert the value on the stack from one type to another type. This is the conversion of
+     * MethodHandle.asType() which is used if the types at the call of a VarHandle are different to its own types.
+     *
+     * @param from
+     *            the type of the value on the stack
+     * @param to
+     *            the needed type or null if void
+     * @param name
+     *            the access method of the VarHandle, for the error message
+     * @return the code, empty if no conversion is needed
+     */
+    @Nonnull
+    private String convert( @Nonnull AnyType from, @Nullable AnyType to, @Nonnull FunctionName name ) {
+        if( to == null || from == to ) {
+            return "";
+        }
+        if( from.isRefType() != to.isRefType() ) {
+            throw new WasmException( "Boxing of values is not supported for VarHandle, use a cast to the exact type: " + name.signatureName, -1 );
+        }
+        if( from.isRefType() ) {
+            if( !(to instanceof StructType) || to == types.valueOf( "java/lang/Object" ) || from.isSubTypeOf( to ) ) {
+                return "";
+            }
+            return " ref.cast " + ((StructType)to).getName();
+        }
+        ValueType fromType = getStackType( from );
+        ValueType toType = getStackType( to );
+        if( fromType == toType ) {
+            return "";
+        }
+        // Java allows only widening conversions
+        switch( toType ) {
+            case i64:
+                return " i64.extend_i32_s";
+            case f32:
+                return fromType == ValueType.i64 ? " f32.convert_i64_s" : " f32.convert_i32_s";
+            case f64:
+                return fromType == ValueType.f32 ? " f64.promote_f32" : fromType == ValueType.i64 ? " f64.convert_i64_s" : " f64.convert_i32_s";
+            default:
+                throw new WasmException( "Unsupported conversion from " + from + " to " + to + ": " + name.signatureName, -1 );
+        }
+    }
+
+    /**
+     * Get the type of a primitive value on the stack.
+     *
+     * @param type
+     *            the type of a field or parameter, for example i8 or bool
+     * @return i32, i64, f32 or f64
+     */
+    @Nonnull
+    private static ValueType getStackType( @Nonnull AnyType type ) {
+        return type == ValueType.i64 || type == ValueType.f32 || type == ValueType.f64 ? (ValueType)type : ValueType.i32;
+    }
+
+    /**
+     * Create the WAT code for getAndAdd and getAndBitwiseXXX. The old value is on the stack after it. It save the result
+     * of the operation of the old and the parameter value.
      *
      * @param operation
      *            the numeric operation like "add" or "or"
@@ -1138,20 +1212,19 @@ class UnsafeManager {
      * @param store
      *            the code to save the value
      * @param value
-     *            the index of the value parameter
-     * @param paramTypes
-     *            the types of the parameters
+     *            the code to push the parameter value on the stack
+     * @param type
+     *            the type of the field
      * @return the WAT code
      */
     @Nonnull
-    private static String getAndOperation( String operation, String load, String target, String store, int value, AnyType[] paramTypes ) {
+    private static String getAndOperation( String operation, String load, String target, String store, String value, AnyType type ) {
         return load // the old value is the return value
                         + ' ' + target //
                         + ' ' + load //
-                        + " local.get " + value //
-                        + ' ' + paramTypes[value] + '.' + operation //
-                        + store //
-                        + " return";
+                        + value //
+                        + ' ' + getStackType( type ) + '.' + operation //
+                        + store;
     }
 
     /**
@@ -1161,23 +1234,23 @@ class UnsafeManager {
      * @param load
      *            the code to load the current value
      * @param value
-     *            the index of the parameter with the expected value
+     *            the code to push the expected value on the stack
      * @param type
-     *            the type of the values
+     *            the type of the field
      * @return the code that push the boolean result on the stack
      */
     @Nonnull
-    private static String compare( String load, int value, AnyType type ) {
+    private static String compare( String load, String value, AnyType type ) {
         if( type.isRefType() ) {
-            return load + " local.get " + value + " ref.eq";
+            return load + value + " ref.eq";
         }
         if( type == ValueType.f32 ) {
-            return load + " i32.reinterpret_f32 local.get " + value + " i32.reinterpret_f32 i32.eq";
+            return load + " i32.reinterpret_f32" + value + " i32.reinterpret_f32 i32.eq";
         }
         if( type == ValueType.f64 ) {
-            return load + " i64.reinterpret_f64 local.get " + value + " i64.reinterpret_f64 i64.eq";
+            return load + " i64.reinterpret_f64" + value + " i64.reinterpret_f64 i64.eq";
         }
-        return load + " local.get " + value + ' ' + type + ".eq";
+        return load + value + ' ' + getStackType( type ) + ".eq";
     }
 
     /**
@@ -1187,5 +1260,8 @@ class UnsafeManager {
         String fieldName;
 
         String typeName;
+
+        /** the type of the field, null for an array */
+        AnyType fieldType;
     }
 }

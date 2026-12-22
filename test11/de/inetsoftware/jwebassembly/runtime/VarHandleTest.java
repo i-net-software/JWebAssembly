@@ -59,6 +59,11 @@ public class VarHandleTest extends AbstractBaseTest {
             addParam( list, script, "intArray" );
             addParam( list, script, "longArray" );
             addParam( list, script, "objectArray" );
+            addParam( list, script, "convertObject" );
+            addParam( list, script, "convertReferences" );
+            addParam( list, script, "convertPrimitives" );
+            addParam( list, script, "convertReturn" );
+            addParam( list, script, "convertArray" );
             addParam( list, script, "fences" );
         }
         rule.setTestParameters( list );
@@ -81,6 +86,8 @@ public class VarHandleTest extends AbstractBaseTest {
         private static final VarHandle BOOL;
 
         private static final VarHandle OBJ;
+
+        private static final VarHandle STR_ARRAY  = MethodHandles.arrayElementVarHandle( String[].class );
 
         private static final VarHandle INT_ARRAY  = MethodHandles.arrayElementVarHandle( int[].class );
 
@@ -258,6 +265,81 @@ public class VarHandleTest extends AbstractBaseTest {
             Object b = OBJ_ARRAY.getAcquire( array, 0 );
             Object c = OBJ_ARRAY.get( array, 1 );
             return (ok ? 1 : 0) + (fail ? 2 : 0) + (a == null ? 4 : 0) + (b == o1 ? 8 : 0) + (c == o2 ? 16 : 0) + (array[2] == o1 ? 32 : 0);
+        }
+
+        /** the object has only the type Object at the call */
+        @Export
+        static int convertObject() {
+            Object data = new TestData();
+            INT.set( data, 5 );
+            boolean ok = INT.compareAndSet( data, 5, 7 );
+            int a = (int)INT.getAndAdd( data, 3 );
+            int b = (int)INT.compareAndExchange( data, 10, 4 );
+            return (ok ? 1 : 0) + 10 * (a + 10 * (b + 100 * (int)INT.get( data )));
+        }
+
+        /** the type of the values and the result is different to the type of the field */
+        @Export
+        static int convertReferences() {
+            TestData data = new TestData();
+            Object value = "abc";
+            STR.set( data, value );
+            boolean ok = STR.compareAndSet( data, value, (Object)"abcd" );
+            Object a = STR.getAndSet( data, null );
+            OBJ.set( data, "ab" );
+            String b = (String)OBJ.get( data );
+            String c = (String)OBJ.compareAndExchange( data, b, null );
+            String d = (String)OBJ.getAndSet( data, "abcde" );
+            return (ok ? 1 : 0) + 10 * (((String)a).length() + 10 * (b.length() + 10 * c.length())) + (d == null ? 10000 : 0) + (data.str == null ? 20000 : 0);
+        }
+
+        /** a primitive value with a smaller type than the field */
+        @Export
+        static double convertPrimitives() {
+            TestData data = new TestData();
+            int i = -3;
+            long l = 1L << 40;
+            float f = 1.5F;
+            LONG.set( data, i );
+            boolean ok = LONG.compareAndSet( data, i, 12 );
+            long a = (long)LONG.getAndAdd( data, i );
+            FLOAT.set( data, i );
+            float b = (float)FLOAT.getAndSet( data, l );
+            DOUBLE.set( data, i );
+            double c = (double)DOUBLE.getAndSet( data, l );
+            double d = (double)DOUBLE.getAndAdd( data, f );
+            return (ok ? 1 : 0) + a + data.l * 100 + b * 1000 + c * 10000 + d + data.d + data.f;
+        }
+
+        /** the result has a larger type than the field */
+        @Export
+        static double convertReturn() {
+            TestData data = new TestData();
+            data.i = -5;
+            data.l = 1L << 40;
+            data.f = 2.5F;
+            long a = (long)INT.get( data );
+            double b = (double)INT.getAndAdd( data, 2 );
+            float c = (float)INT.compareAndExchange( data, -3, 8 );
+            double d = (double)LONG.get( data );
+            float e = (float)LONG.get( data );
+            double f = (double)FLOAT.get( data );
+            return a + b * 10 + c * 100 + d + e + f * 1000 + data.i;
+        }
+
+        /** different types on the access of array elements */
+        @Export
+        static int convertArray() {
+            Object array = new String[] { "a", "ab", "abc" };
+            Object value = "abcd";
+            STR_ARRAY.set( array, 0, value );
+            Object[] objects = (Object[])array;
+            Object a = STR_ARRAY.getAndSet( objects, 1, value );
+            Object[] objects2 = { value, null };
+            String b = (String)OBJ_ARRAY.get( objects2, 0 );
+            long[] longs = new long[2];
+            LONG_ARRAY.set( longs, 1, b.length() );
+            return ((String)a).length() + 10 * (b.length() + 10 * (((String)objects[1]).length() + 10 * (int)longs[1]));
         }
 
         @Export

@@ -167,6 +167,9 @@ public class WatParser extends WasmCodeBuilder {
                     case "f32.convert_i32_s":
                         addConvertInstruction( ValueTypeConvertion.i2f, javaCodePos, lineNumber );
                         break;
+                    case "f32.convert_i64_s":
+                        addConvertInstruction( ValueTypeConvertion.l2f, javaCodePos, lineNumber );
+                        break;
                     case "f32.div":
                         addNumericInstruction( NumericOperator.div, ValueType.f32, javaCodePos, lineNumber );
                         break;
@@ -212,6 +215,9 @@ public class WatParser extends WasmCodeBuilder {
                     case "f64.const":
                         addConstInstruction( Double.parseDouble( get( tokens, ++i ) ), ValueType.f64, javaCodePos, lineNumber );
                         break;
+                    case "f64.convert_i32_s":
+                        addConvertInstruction( ValueTypeConvertion.i2d, javaCodePos, lineNumber );
+                        break;
                     case "f64.convert_i64_s":
                         addConvertInstruction( ValueTypeConvertion.l2d, javaCodePos, lineNumber );
                         break;
@@ -232,6 +238,9 @@ public class WatParser extends WasmCodeBuilder {
                         break;
                     case "f64.nearest":
                         addNumericInstruction( NumericOperator.nearest, ValueType.f64, javaCodePos, lineNumber );
+                        break;
+                    case "f64.promote_f32":
+                        addConvertInstruction( ValueTypeConvertion.f2d, javaCodePos, lineNumber );
                         break;
                     case "f64.reinterpret_i64":
                         addConvertInstruction( ValueTypeConvertion.l2d_re, javaCodePos, lineNumber );
