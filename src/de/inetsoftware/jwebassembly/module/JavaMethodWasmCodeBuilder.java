@@ -99,7 +99,6 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
             byteCode = code.getByteCode();
             AnyType returnType = new ValueTypeParser( method.getType().substring( method.getType().lastIndexOf( ')' ) + 1), getTypeManager() ).next();
             writeCode( byteCode, code.getConstantPool(), method.getDeclaringClassFile(), returnType );
-            calculateVariables();
         } catch( Throwable ioex ) {
             int lineNumber = byteCode == null ? -1 : byteCode.getLineNumber();
             throw WasmException.create( ioex, lineNumber );

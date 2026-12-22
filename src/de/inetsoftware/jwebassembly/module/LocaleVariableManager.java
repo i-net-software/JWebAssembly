@@ -1468,22 +1468,6 @@ class LocaleVariableManager {
     }
 
     /**
-     * Mark a variable slot as used with its type.
-     * 
-     * @param valueType
-     *            the type of the local variable
-     * @param load
-     *            true: if load
-     * @param slot
-     *            the memory/slot index of the local variable
-     * @param javaCodePos
-     *            the code position/offset in the Java method
-     */
-    void use( @Nonnull AnyType valueType, boolean load, int slot, int javaCodePos ) {
-        //TODO legacy stub
-    }
-
-    /**
      * Mark a variable as used by its WebAssembly index. This is used for synthetic functions of the WatParser
      * (code == null). In this case the slot is equals to the index.
      *
@@ -1524,13 +1508,6 @@ class LocaleVariableManager {
         var.endPos = endCodePosition;
         variables[size++] = var;
         return var;
-    }
-
-    /**
-     * Calculate the WebAssembly index position on the consumed data.
-     */
-    void calculate() {
-        //TODO legacy stub
     }
 
     /**
