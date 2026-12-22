@@ -504,6 +504,22 @@ public class TypeManager {
     }
 
     /**
+     * Create an accessor for the count of entries in the type table and mark it.
+     * 
+     * @return the function name
+     */
+    WatCodeSyntheticFunctionName getTypeCountFunctionName() {
+        WatCodeSyntheticFunctionName countFunction =
+                        new WatCodeSyntheticFunctionName( "java/lang/Class", "typeCount", "()I", "", null, ValueType.i32 ) {
+                            protected String getCode() {
+                                return "i32.const " + typeIndexCounter;
+                            }
+                        };
+        options.functions.addReplacement( countFunction, null );
+        return countFunction;
+    }
+
+    /**
      * Get the function name to get a constant class.
      * 
      * @return the function
@@ -1038,6 +1054,9 @@ public class TypeManager {
                     for( StructType parent = getParent(); parent != null; parent = parent.getParent() ) {
                         instanceOFs.add( parent );
                     }
+                    // every array implements these interfaces
+                    addInstanceOf( "java/lang/Cloneable", types );
+                    addInstanceOf( "java/io/Serializable", types );
                     HashSet<String> allNeededFields = new HashSet<>();
                     listStructFields( "java/lang/Object", functions, types, classFileLoader, allNeededFields );
                     fields.add( ((ArrayType)this).getNativeFieldName() );
@@ -1058,6 +1077,21 @@ public class TypeManager {
 
                     allNeededFields = new HashSet<>();
                     listStructFields( name, functions, types, classFileLoader, allNeededFields );
+            }
+        }
+
+        /**
+         * Add a type to the instanceof list if the type is used in the module.
+         * 
+         * @param className
+         *            the class name of the type
+         * @param types
+         *            the type manager
+         */
+        private void addInstanceOf( String className, TypeManager types ) {
+            StructType type = types.structTypes.get( className );
+            if( type != null ) {
+                instanceOFs.add( type );
             }
         }
 
@@ -1088,6 +1122,7 @@ public class TypeManager {
                 // to make it possible to cast an interface to java/lang/Object it must have the same fileds also if we never create an instance
                 fields.add( new NamedStorageType( ValueType.i32, className, FIELD_VTABLE ) );
                 fields.add( new NamedStorageType( ValueType.i32, className, FIELD_HASHCODE ) );
+                addInstanceOf( "java/lang/Object", types ); // for Class.isAssignableFrom()
                 return;
             }
 

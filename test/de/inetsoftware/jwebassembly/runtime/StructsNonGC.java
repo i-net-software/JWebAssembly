@@ -114,6 +114,12 @@ public class StructsNonGC extends AbstractBaseTest {
             addParam( list, script, "isPrimitive_int" );
             addParam( list, script, "isPrimitive_Object" );
             addParam( list, script, "cloneObject" );
+            addParam( list, script, "classIsInstance" );
+            addParam( list, script, "classIsAssignableFrom" );
+            addParam( list, script, "classIsAssignableFromArray" );
+            addParam( list, script, "classIsInterface" );
+            addParam( list, script, "classForName" );
+            addParam( list, script, "classForNameArray" );
         }
         rule.setTestParameters( list );
         return list;
@@ -567,6 +573,65 @@ public class StructsNonGC extends AbstractBaseTest {
             ObjectSupplier objects = merged;
             PlainStringSupplier chars = merged;
             return merged.get().length() * 100 + ((String)objects.get()).length() * 10 + chars.get().length();
+        }
+
+        /** every bit is the result of a check */
+        private static int bits( boolean... checks ) {
+            int result = 1;
+            for( boolean check : checks ) {
+                result = result * 2 + (check ? 1 : 0);
+            }
+            return result;
+        }
+
+        @Export
+        static int classIsInstance() {
+            Object abc = new Abc();
+            Runnable lambda = () -> {};
+            return bits( Abc.class.isInstance( abc ), Ab.class.isInstance( abc ), TestDefault.class.isInstance( abc ), Object.class.isInstance( abc ), //
+                         String.class.isInstance( abc ), Abc.class.isInstance( null ), Abc.class.isInstance( "" ), //
+                         Runnable.class.isInstance( lambda ), Runnable.class.isInstance( abc ), //
+                         int[].class.isInstance( new int[1] ), int.class.isInstance( Integer.valueOf( 1 ) ) );
+        }
+
+        @Export
+        static int classIsAssignableFrom() {
+            return bits( Ab.class.isAssignableFrom( Abc.class ), Abc.class.isAssignableFrom( Ab.class ), Abc.class.isAssignableFrom( Abc.class ), //
+                         TestDefault.class.isAssignableFrom( Abc.class ), Object.class.isAssignableFrom( TestDefault.class ), //
+                         TestDefault.class.isAssignableFrom( Object.class ), Object.class.isAssignableFrom( int.class ), //
+                         int.class.isAssignableFrom( int.class ), long.class.isAssignableFrom( int.class ), //
+                         GenericConsumer.class.isAssignableFrom( StringConsumer.class ), StringConsumer.class.isAssignableFrom( GenericConsumer.class ) );
+        }
+
+        @Export
+        static int classIsAssignableFromArray() {
+            return bits( Object.class.isAssignableFrom( int[].class ), Object[].class.isAssignableFrom( Abc[].class ), Ab[].class.isAssignableFrom( Abc[].class ), //
+                         Abc[].class.isAssignableFrom( Ab[].class ), Object[].class.isAssignableFrom( int[].class ), Object[].class.isAssignableFrom( int[][].class ), //
+                         Cloneable.class.isAssignableFrom( int[].class ), java.io.Serializable.class.isAssignableFrom( Abc[].class ), //
+                         TestDefault.class.isAssignableFrom( Abc[].class ) );
+        }
+
+        @Export
+        static int classIsInterface() {
+            return bits( Runnable.class.isInterface(), TestDefault.class.isInterface(), Object.class.isInterface(), Ab.class.isInterface(), Abc.class.isInterface(), //
+                         int.class.isInterface(), void.class.isInterface(), int[].class.isInterface(), Runnable[].class.isInterface() );
+        }
+
+        @Export
+        static int classForName() throws ClassNotFoundException {
+            // the class must be part of the module, the name in the string is not enough
+            Class<?> clazz = Abc.class;
+            return bits( Class.forName( "de.inetsoftware.jwebassembly.runtime.StructsNonGC$Abc" ) == clazz, //
+                         Class.forName( clazz.getName(), true, TestClass.class.getClassLoader() ) == clazz, //
+                         Class.forName( "java.lang.Object" ) == Object.class );
+        }
+
+        @Export
+        static int classForNameArray() throws ClassNotFoundException {
+            Object[] arrays = { new int[1], new Abc[1], new int[1][1] };
+            return bits( Class.forName( "[I" ) == arrays[0].getClass(), //
+                         Class.forName( "[Lde.inetsoftware.jwebassembly.runtime.StructsNonGC$Abc;" ) == arrays[1].getClass(), //
+                         Class.forName( "[[I" ) == arrays[2].getClass() );
         }
 
         @Export

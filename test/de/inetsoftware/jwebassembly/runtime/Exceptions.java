@@ -71,6 +71,8 @@ public class Exceptions extends AbstractBaseTest {
             addParam( list, script, "parseNumericZone" );
             addParam( list, script, "classCast" );
             addParam( list, script, "classCastInLambda" );
+            addParam( list, script, "classForNameNotFound" );
+            addParam( list, script, "classCastWithClass" );
             if( script.useGC != null ) {
                 // without GC the JavaScript import clones any object
                 addParam( list, script, "cloneNotSupported" );
@@ -546,6 +548,48 @@ public class Exceptions extends AbstractBaseTest {
                 msg = ex.getMessage();
             }
             return JSObject.domString( msg );
+        }
+
+        /**
+         * Class.forName() with an unknown class and with a primitive class, which can not be found by name.
+         */
+        @Export
+        static int classForNameNotFound() {
+            int result = 0;
+            try {
+                Class.forName( "not.existing.Clazz" );
+            } catch( ClassNotFoundException ex ) {
+                result += "not.existing.Clazz".equals( ex.getMessage() ) ? 1 : 2;
+            }
+            try {
+                Class.forName( "int" );
+            } catch( ClassNotFoundException ex ) {
+                result += 10;
+            }
+            return result;
+        }
+
+        /**
+         * A cast with Class.cast() and Class.asSubclass().
+         */
+        @Export
+        static int classCastWithClass() {
+            Object obj = "abc";
+            int result = String.class.cast( obj ).length();
+            try {
+                Integer.class.cast( obj );
+            } catch( ClassCastException ex ) {
+                result += 10;
+            }
+            if( Integer.class.asSubclass( Number.class ) == Integer.class ) {
+                result += 100;
+            }
+            try {
+                String.class.asSubclass( Number.class );
+            } catch( ClassCastException ex ) {
+                result += 1000;
+            }
+            return result;
         }
 
         /**

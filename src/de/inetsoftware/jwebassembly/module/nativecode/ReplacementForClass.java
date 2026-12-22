@@ -186,6 +186,69 @@ class ReplacementForClass<T> {
     /**
      * WASM code
      * <p>
+     * Placeholder for a synthetic function. Should be inlined from the optimizer.
+     * 
+     * @return the count of entries in the type table
+     */
+    private static native int typeCount();
+
+    /**
+     * WASM code
+     * <p>
+     * Get the pointer to the type description of an object. Should be inlined from the optimizer.
+     * 
+     * @param obj
+     *            the instance, not null
+     * @return the memory position
+     */
+    @WasmTextCode( "local.get 0 " + //
+                    "struct.get java/lang/Object .vtable " + //
+                    "return" )
+    private static native int getVTable( Object obj );
+
+    /**
+     * If the instanceof list of a type description contains the class.
+     * 
+     * @param vtable
+     *            the pointer to the type description
+     * @param classIdx
+     *            the id/index of the class to search
+     * @return true, if it is a sub type
+     */
+    private static boolean isSubType( int vtable, int classIdx ) {
+        int pos = vtable + getIntFromMemory( vtable + TYPE_DESCRIPTION_INSTANCEOF_OFFSET );
+        for( int count = getIntFromMemory( pos ); count > 0; count-- ) {
+            pos += 4;
+            if( getIntFromMemory( pos ) == classIdx ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Search a class in the type table.
+     * 
+     * @param className
+     *            the fully qualified name of the desired class.
+     * @return the class or null if the class is not part of the module
+     */
+    private static ReplacementForClass<?> findClass( String className ) {
+        int typeTable = typeTableMemoryOffset();
+        int count = typeCount();
+        // the primitive classes can not be found by name
+        for( int i = VOID + 1; i < count; i++ ) {
+            int vtable = getIntFromMemory( i * 4 + typeTable );
+            if( className.equals( StringTable.stringConstant( getIntFromMemory( vtable + TYPE_DESCRIPTION_TYPE_NAME ) ) ) ) {
+                return classConstant( i );
+            }
+        }
+        return null;
+    }
+
+    /**
+     * WASM code
+     * <p>
      * Load an i32 from memory. The offset must be aligned. Should be inlined from the optimizer.
      * 
      * @param pos
@@ -198,14 +261,19 @@ class ReplacementForClass<T> {
     private static native int getIntFromMemory( int pos );
 
     /**
-     * Replacement of the Java method forName(String)
+     * Replacement of the Java method forName(String). Only classes that are part of the module can be found. A class
+     * name in a string does not add the class to the module.
      * 
      * @param className
      *            the fully qualified name of the desired class.
      * @return the {@code Class} object for the class with the specified name.
      */
-    public static Class<?> forName( String className ) throws ClassNotFoundException {
-        throw new ClassNotFoundException( className ); // TODO
+    public static ReplacementForClass<?> forName( String className ) throws ClassNotFoundException {
+        ReplacementForClass<?> clazz = findClass( className );
+        if( clazz == null ) {
+            throw new ClassNotFoundException( className );
+        }
+        return clazz;
     }
 
     /**
@@ -215,7 +283,7 @@ class ReplacementForClass<T> {
      *            the fully qualified name of the desired class.
      * @return the {@code Class} object for the class with the specified name.
      */
-    public static Class<?> forName(String name, boolean initialize, ClassLoader loader) throws ClassNotFoundException {
+    public static ReplacementForClass<?> forName(String name, boolean initialize, ClassLoader loader) throws ClassNotFoundException {
         return forName( name );
     }
 
@@ -226,11 +294,11 @@ class ReplacementForClass<T> {
      *            the module
      * @param name
      *            the fully qualified name of the desired class.
-     * @return the {@code Class} object for the class with the specified name.
+     * @return the {@code Class} object for the class with the specified name or null if not found.
      */
     @Replace( "java/lang/Class.forName(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;" )
-    public static Class<?> forName( Object module, String name ) {
-        return null;
+    public static ReplacementForClass<?> forName( Object module, String name ) {
+        return findClass( name );
     }
 
     /**
@@ -249,8 +317,9 @@ class ReplacementForClass<T> {
      *            the object to check
      * @return true if {@code obj} is an instance of this class
      */
-    @WasmTextCode( "unreachable" ) // TODO
-    public native boolean isInstance( Object obj );
+    public boolean isInstance( Object obj ) {
+        return obj != null && isSubType( getVTable( obj ), classIdx );
+    }
 
     /**
      * Replacement of the Java method isAssignableFrom()
@@ -259,16 +328,19 @@ class ReplacementForClass<T> {
      *            the class to check
      * @return true, if type {@code cls} can be assigned to objects of this class
      */
-    @WasmTextCode( "unreachable" ) // TODO
-    public native boolean isAssignableFrom( ReplacementForClass<?> cls );
+    public boolean isAssignableFrom( ReplacementForClass<?> cls ) {
+        return isSubType( cls.vtable, classIdx );
+    }
 
     /**
      * Replacement of the Java method isInterface()
      *
      * @return  {@code true} if this object represents an interface;
      */
-    @WasmTextCode( "unreachable" ) // TODO
-    public native boolean isInterface();
+    public boolean isInterface() {
+        // only interfaces, primitive types and java.lang.Object have no super class
+        return !isPrimitive() && superClassIndex( classIdx ) < 0 && (Object)this != Object.class;
+    }
 
     /**
      * Replacement of the Java method isArray()

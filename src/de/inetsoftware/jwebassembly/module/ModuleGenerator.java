@@ -148,6 +148,7 @@ public class ModuleGenerator {
 
         //register some synthetic functions
         types.getTypeTableMemoryOffsetFunctionName();
+        types.getTypeCountFunctionName();
     }
 
     /**
