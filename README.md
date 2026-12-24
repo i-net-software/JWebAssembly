@@ -2,6 +2,7 @@
 
 [![Build with Java 8](https://github.com/i-net-software/JWebAssembly/actions/workflows/build8.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build8.yml)
 [![Build with Java 11](https://github.com/i-net-software/JWebAssembly/actions/workflows/build11.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build11.yml)
+[![Build with Java 17](https://github.com/i-net-software/JWebAssembly/actions/workflows/build17.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build17.yml)
 [![License](https://img.shields.io/github/license/i-net-software/jwebassembly.svg)](https://github.com/i-net-software/jwebassembly/blob/master/LICENSE.txt)
 [![Coverage Status](https://coveralls.io/repos/github/i-net-software/JWebAssembly/badge.svg?branch=master)](https://coveralls.io/github/i-net-software/JWebAssembly?branch=master)
 [![Maven](https://img.shields.io/maven-central/v/de.inetsoftware/jwebassembly-compiler.svg)](https://mvnrepository.com/artifact/de.inetsoftware/jwebassembly-compiler)
@@ -82,7 +83,7 @@ GC and exception handling are optional and must be enabled with a compiler prope
 The tests run with Node.js, the nightly SpiderMonkey shell, [wabt.js](https://github.com/AssemblyScript/wabt.js/) and [wat2wasm](https://github.com/WebAssembly/wabt), each with and without GC.
 
 ## Required Java Version
-The JWebAssembly compiler requires Java SE 8 or higher. It is tested with Java 8 and Java 11 on [GitHub Actions](https://github.com/i-net-software/JWebAssembly/actions).
+The JWebAssembly compiler requires Java SE 8 or higher. It is tested with Java 8, Java 11 and Java 17 on [GitHub Actions](https://github.com/i-net-software/JWebAssembly/actions).
 
 ## Usage
 
