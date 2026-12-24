@@ -257,6 +257,33 @@ public class ClassFile {
         return thisClass;
     }
 
+    /**
+     * Get the simple name of the class like it is declared in the source code.
+     *
+     * @return the simple name, empty for an anonymous class
+     * @throws IOException
+     *             if any I/O error occur
+     */
+    @Nonnull
+    public String getSimpleName() throws IOException {
+        String name = thisClass.getName();
+        AttributeInfo data = attributes.get( "InnerClasses" );
+        if( data != null ) {
+            DataInputStream input = data.getDataInputStream();
+            int count = input.readUnsignedShort();
+            for( int i = 0; i < count; i++ ) {
+                ConstantClass innerClass = (ConstantClass)constantPool.get( input.readUnsignedShort() );
+                input.readUnsignedShort(); // outer class
+                int nameIdx = input.readUnsignedShort();
+                input.readUnsignedShort(); // access flags
+                if( name.equals( innerClass.getName() ) ) {
+                    return nameIdx == 0 ? "" : (String)constantPool.get( nameIdx );
+                }
+            }
+        }
+        return name.substring( name.lastIndexOf( '/' ) + 1 );
+    }
+
     public ConstantClass getSuperClass() {
         return superClass;
     }

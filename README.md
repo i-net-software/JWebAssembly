@@ -22,7 +22,7 @@ The [documentation](https://github.com/i-net-software/JWebAssembly/wiki) can be 
 ## Roadmap
 The compiler is feature complete for milestone 1. Please test it and report bugs if the compiled code does not have the same behavior as Java.
 
-The trunk version already implements large parts of milestone 3: WebAssembly GC and exception handling, which are part of the final WebAssembly 3.0 standard, as well as support for Java 11 bytecode.
+The trunk version already implements large parts of milestone 3: WebAssembly GC and exception handling, which are part of the final WebAssembly 3.0 standard, as well as support for Java 11 and Java 17 bytecode.
 
 ### Version 1.0 (Milestone 1)
 
@@ -63,6 +63,7 @@ The trunk version already implements large parts of milestone 3: WebAssembly GC 
 * [x] Exception handling with WebAssembly 3.0 (`try_table`, `exnref`) - compiler property `wasm.use_eh`
 * [x] Memory Management with built-in WebAssembly GC without JavaScript polyfill - compiler property `wasm.use_gc`
 * [x] Java 11 bytecode (e.g. `StringConcatFactory`, `VarHandle`)
+* [x] Java 17 bytecode (e.g. records, sealed classes, switch expressions)
 * [ ] Multiple threads
 * [ ] Reflection
 * [ ] More optimizations like tail calls, removing of asserts, inlining of functions, etc.

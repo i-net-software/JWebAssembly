@@ -33,6 +33,7 @@ import de.inetsoftware.classparser.FieldInfo;
 import de.inetsoftware.classparser.LambdaMetaFactoryBootstrap;
 import de.inetsoftware.classparser.Member;
 import de.inetsoftware.classparser.MethodInfo;
+import de.inetsoftware.classparser.ObjectMethodsBootstrap;
 import de.inetsoftware.classparser.StringConcatFactoryBootstrap;
 import de.inetsoftware.jwebassembly.WasmException;
 import de.inetsoftware.jwebassembly.javascript.NonGC;
@@ -1274,6 +1275,11 @@ public abstract class WasmCodeBuilder {
                 return;
             }
 
+            case "java/lang/runtime/ObjectMethods":
+                // toString(), hashCode() and equals() of a record
+                RecordFunctionName recordFunction = new RecordFunctionName( (ObjectMethodsBootstrap)method, interfaceMethodName, factorySignature, types, classFileLoader );
+                addCallInstruction( recordFunction, false, javaCodePos, lineNumber );
+                return;
         }
     }
 
@@ -1281,7 +1287,7 @@ public abstract class WasmCodeBuilder {
      * Get the StringBuilder.append() method signature for the given JVM type descriptor.
      * Maps primitive types to the correct append overload (byte/short widen to int).
      */
-    private static String getStringBuilderAppendSignature( @Nonnull String jvmDesc ) {
+    static String getStringBuilderAppendSignature( @Nonnull String jvmDesc ) {
         switch( jvmDesc ) {
             case "Z": return "(Z)Ljava/lang/StringBuilder;";
             case "C": return "(C)Ljava/lang/StringBuilder;";

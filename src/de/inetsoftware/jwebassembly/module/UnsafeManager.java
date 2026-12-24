@@ -240,6 +240,11 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.getLong(Ljava/lang/Object;J)J":
             case "jdk/internal/misc/Unsafe.getObject(Ljava/lang/Object;J)Ljava/lang/Object;":
             case "jdk/internal/misc/Unsafe.getObjectAcquire(Ljava/lang/Object;J)Ljava/lang/Object;":
+            case "jdk/internal/misc/Unsafe.getLongOpaque(Ljava/lang/Object;J)J":
+            case "jdk/internal/misc/Unsafe.getReference(Ljava/lang/Object;J)Ljava/lang/Object;":
+            case "jdk/internal/misc/Unsafe.getReferenceAcquire(Ljava/lang/Object;J)Ljava/lang/Object;":
+            case "jdk/internal/misc/Unsafe.getReferenceVolatile(Ljava/lang/Object;J)Ljava/lang/Object;":
+            case "jdk/internal/misc/Unsafe.getReferenceOpaque(Ljava/lang/Object;J)Ljava/lang/Object;":
                 patchFieldFunction( instructions, idx, callInst, name, 1 );
                 break;
             case "sun/misc/Unsafe.getAndAddInt(Ljava/lang/Object;JI)I":
@@ -265,6 +270,13 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.putLong(Ljava/lang/Object;JJ)V":
             case "jdk/internal/misc/Unsafe.putObject(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.putObjectRelease(Ljava/lang/Object;JLjava/lang/Object;)V":
+            case "jdk/internal/misc/Unsafe.getAndBitwiseAndInt(Ljava/lang/Object;JI)I":
+            case "jdk/internal/misc/Unsafe.putIntOpaque(Ljava/lang/Object;JI)V":
+            case "jdk/internal/misc/Unsafe.putReference(Ljava/lang/Object;JLjava/lang/Object;)V":
+            case "jdk/internal/misc/Unsafe.putReferenceRelease(Ljava/lang/Object;JLjava/lang/Object;)V":
+            case "jdk/internal/misc/Unsafe.putReferenceVolatile(Ljava/lang/Object;JLjava/lang/Object;)V":
+            case "jdk/internal/misc/Unsafe.putReferenceOpaque(Ljava/lang/Object;JLjava/lang/Object;)V":
+            case "jdk/internal/misc/Unsafe.getAndSetReference(Ljava/lang/Object;JLjava/lang/Object;)Ljava/lang/Object;":
                 patchFieldFunction( instructions, idx, callInst, name, 2 );
                 break;
             case "sun/misc/Unsafe.compareAndSwapInt(Ljava/lang/Object;JII)Z":
@@ -273,6 +285,8 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.compareAndSetInt(Ljava/lang/Object;JII)Z":
             case "jdk/internal/misc/Unsafe.compareAndSetLong(Ljava/lang/Object;JJJ)Z":
             case "jdk/internal/misc/Unsafe.compareAndSetObject(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
+            case "jdk/internal/misc/Unsafe.compareAndSetReference(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetReference(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
                 patchFieldFunction( instructions, idx, callInst, name, 3 );
                 break;
             case "java/util/concurrent/atomic/AtomicReferenceFieldUpdater.compareAndSet(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z":
@@ -284,7 +298,9 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.getIntUnaligned(Ljava/lang/Object;JZ)I":
             case "jdk/internal/misc/Unsafe.getLongUnaligned(Ljava/lang/Object;J)J":
             case "jdk/internal/misc/Unsafe.getLongUnaligned(Ljava/lang/Object;JZ)J":
-                patch_getLongUnaligned( instructions, idx, callInst, name );
+            case "jdk/internal/misc/Unsafe.copyMemory(Ljava/lang/Object;JLjava/lang/Object;JJ)V":
+            case "jdk/internal/misc/Unsafe.copySwapMemory(Ljava/lang/Object;JLjava/lang/Object;JJJ)V":
+                patch_unsupportedMemoryAccess( instructions, idx, callInst, name );
                 break;
             case "jdk/internal/misc/Unsafe.isBigEndian()Z":
                 patch_isBigEndian( instructions, idx, callInst );
@@ -293,6 +309,8 @@ class UnsafeManager {
                 replaceWithConstNumber( instructions, idx, callInst, 2, 0 );
                 break;
             case "jdk/internal/misc/Unsafe.storeFence()V":
+            case "jdk/internal/misc/Unsafe.storeStoreFence()V":
+            case "jdk/internal/misc/Unsafe.loadFence()V":
                 remove( instructions, idx, callInst, 1 );
                 break;
             case "jdk/internal/misc/Unsafe.ensureClassInitialized(Ljava/lang/Class;)V":
@@ -648,6 +666,8 @@ class UnsafeManager {
                                     case "compareAndSetLong":
                                     case "compareAndSwapObject":
                                     case "compareAndSetObject":
+                                    case "compareAndSetReference":
+                                    case "weakCompareAndSetReference":
                                     case "compareAndSet": // AtomicReferenceFieldUpdater
                                         AnyType type = paramTypes[3];
                                         if( type.isRefType() ) {
@@ -692,12 +712,13 @@ class UnsafeManager {
 
                                     case "getAndAddInt":
                                     case "getAndAddLong":
+                                    case "getAndBitwiseAndInt":
                                         return "local.get 1" // THIS
                                                         + " local.get 1" // THIS
                                                         + " struct.get " + state.typeName + ' ' + state.fieldName //
                                                         + " local.tee 4" // temp
                                                         + " local.get 3 " // delta
-                                                        + paramTypes[3] + ".add" //
+                                                        + paramTypes[3] + ("getAndBitwiseAndInt".equals( name.methodName ) ? ".and" : ".add") //
                                                         + " struct.set " + state.typeName + ' ' + state.fieldName //
                                                         + " local.get 4" // temp
                                                         + " return";
@@ -705,6 +726,7 @@ class UnsafeManager {
                                     case "getAndSetInt":
                                     case "getAndSetLong":
                                     case "getAndSetObject":
+                                    case "getAndSetReference":
                                         return "local.get 1" // THIS
                                                         + " struct.get " + state.typeName + ' ' + state.fieldName //
                                                         + " local.get 1" // THIS
@@ -723,6 +745,11 @@ class UnsafeManager {
                                     case "putObjectRelease":
                                     case "putIntRelease":
                                     case "putLongRelease":
+                                    case "putIntOpaque":
+                                    case "putReference":
+                                    case "putReferenceRelease":
+                                    case "putReferenceVolatile":
+                                    case "putReferenceOpaque":
                                         if( state.fieldName != null ) {
                                             // field access
                                             return "local.get 1" // THIS
@@ -742,6 +769,11 @@ class UnsafeManager {
                                     case "getObject":
                                     case "getObjectVolatile":
                                     case "getObjectAcquire":
+                                    case "getLongOpaque":
+                                    case "getReference":
+                                    case "getReferenceAcquire":
+                                    case "getReferenceVolatile":
+                                    case "getReferenceOpaque":
                                         if( state.fieldName != null ) {
                                             // field access
                                             return "local.get 1" // THIS
@@ -775,7 +807,8 @@ class UnsafeManager {
     }
 
     /**
-     * Patch an unsafe function that access a field
+     * Patch an unsafe function that access the memory with byte offsets over the array elements. This is not possible in
+     * WebAssembly. The callers must be replaced.
      * 
      * @param instructions
      *            the instruction list
@@ -783,12 +816,12 @@ class UnsafeManager {
      *            the index in the instructions
      * @param callInst
      *            the method call to Unsafe
+     * @param name
+     *            the calling function
      */
-    private void patch_getLongUnaligned( List<WasmInstruction> instructions, int idx, final WasmCallInstruction callInst, FunctionName name ) {
-        WatCodeSyntheticFunctionName func = new WatCodeSyntheticFunctionName( "", name.methodName, name.signature, "unreachable", (AnyType[])null );
-        functions.markAsNeeded( func, false );
-        WasmCallInstruction call = new WasmCallInstruction( func, callInst.getCodePosition(), callInst.getLineNumber(), callInst.getTypeManager(), false );
-        instructions.set( idx, call );
+    private void patch_unsupportedMemoryAccess( List<WasmInstruction> instructions, int idx, final WasmCallInstruction callInst, FunctionName name ) {
+        replaceWithSyntheticCall( instructions, idx, callInst, //
+                                  new WatCodeSyntheticFunctionName( "", name.methodName, name.signature, "unreachable", getSyntheticSignature( callInst ) ) );
     }
 
     /**
@@ -880,7 +913,15 @@ class UnsafeManager {
         FunctionName name = callInst.getFunctionName();
         switch( name.methodName ) {
             case "findVarHandle":
-                patch_findVarHandle( instructions, idx, callInst );
+                patch_findVarHandle( instructions, idx, callInst, false );
+                break;
+            case "findStaticVarHandle":
+                patch_findVarHandle( instructions, idx, callInst, true );
+                break;
+            case "ensureInitialized":
+                // all static initializer are running in the start function, there is nothing to do. It returns the class.
+                replaceWithSyntheticCall( instructions, idx, callInst, //
+                                          new WatCodeSyntheticFunctionName( "", "ensureInitialized", name.signature, "local.get 1 return", getSyntheticSignature( callInst ) ) );
                 break;
             case "get":
             case "getVolatile":
@@ -960,18 +1001,21 @@ class UnsafeManager {
     }
 
     /**
-     * Patch a method call to Unsafe.objectFieldOffset() and find the parameter for other patch operations.
-     * 
+     * Patch a method call to MethodHandles.Lookup.findVarHandle() or findStaticVarHandle() and find the parameter for
+     * other patch operations.
+     *
      * @param instructions
      *            the instruction list
      * @param idx
      *            the index in the instructions
      * @param callInst
-     *            the method call to Unsafe
+     *            the method call to Lookup
+     * @param isStatic
+     *            true, if the VarHandle is for a static field
      * @throws IOException
      *             If any I/O error occur
      */
-    private void patch_findVarHandle( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst ) throws IOException {
+    private void patch_findVarHandle( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst, boolean isStatic ) throws IOException {
         UnsafeState state = findUnsafeState( instructions, idx );
 
         // objectFieldOffset() has 3 parameters THIS(Unsafe), class and the fieldname
@@ -985,13 +1029,19 @@ class UnsafeManager {
         stackValue = StackInspector.findInstructionThatPushValue( paramInstructions, 3, callInst.getCodePosition() );
         state.typeName = getClassConst( instructions, stackValue );
 
-        useFieldName( state );
+        if( isStatic ) {
+            state.isStatic = true;
+            state.fieldType = classFileLoader.get( state.typeName ).getField( state.fieldName ).getType();
+        } else {
+            useFieldName( state );
+        }
         nop( instructions, from, idx + 2 );
     }
 
     /**
      * Patch an access method of a VarHandle (get, set, compareAndSet, getAndAdd, ...). The VarHandle must be saved in a
-     * static field which was assigned with MethodHandles.Lookup.findVarHandle() or MethodHandles.arrayElementVarHandle().
+     * static field which was assigned with MethodHandles.Lookup.findVarHandle(), findStaticVarHandle() or
+     * MethodHandles.arrayElementVarHandle().
      * The call is replaced with a call to a synthetic function that accesses the field or the array element directly.
      * The VarHandle itself stays the first parameter of the synthetic function but is not used.
      *
@@ -1012,16 +1062,8 @@ class UnsafeManager {
         }
         FunctionName varHandleField = ((WasmGlobalInstruction)stackValue.instr).getFieldName();
 
-        // the signature: the VarHandle, the parameters of the call site and the return type
-        AnyType[] paramTypes = callInst.getPopValueTypes();
-        List<AnyType> signatureTypes = new ArrayList<>();
-        signatureTypes.add( paramTypes[0] );
-        for( ValueTypeParser it = new ValueTypeParser( name.signature, types ); it.hasNext(); ) {
-            signatureTypes.add( it.next() );
-        }
-
         WatCodeSyntheticFunctionName func =
-                        new WatCodeSyntheticFunctionName( varHandleField.className, '.' + varHandleField.methodName + '.' + name.methodName, name.signature, "", signatureTypes ) {
+                        new WatCodeSyntheticFunctionName( varHandleField.className, '.' + varHandleField.methodName + '.' + name.methodName, name.signature, "", getSyntheticSignature( callInst ) ) {
                             @Override
                             protected String getCode() {
                                 UnsafeState state = unsafes.get( varHandleField );
@@ -1035,6 +1077,40 @@ class UnsafeManager {
                                 return getVarHandleCode( state, name );
                             }
                         };
+        replaceWithSyntheticCall( instructions, idx, callInst, func );
+    }
+
+    /**
+     * Get the signature for a static synthetic function that replace a virtual method. The object (THIS), the parameters of
+     * the call site and the return type.
+     *
+     * @param callInst
+     *            the virtual method call
+     * @return the types
+     */
+    @Nonnull
+    private List<AnyType> getSyntheticSignature( WasmCallInstruction callInst ) {
+        List<AnyType> signatureTypes = new ArrayList<>();
+        signatureTypes.add( callInst.getPopValueTypes()[0] );
+        for( ValueTypeParser it = new ValueTypeParser( callInst.getFunctionName().signature, types ); it.hasNext(); ) {
+            signatureTypes.add( it.next() );
+        }
+        return signatureTypes;
+    }
+
+    /**
+     * Replace a virtual method call with the call to a static synthetic function. The object (THIS) is the first parameter.
+     *
+     * @param instructions
+     *            the instruction list
+     * @param idx
+     *            the index in the instructions
+     * @param callInst
+     *            the virtual method call
+     * @param func
+     *            the synthetic function
+     */
+    private void replaceWithSyntheticCall( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst, FunctionName func ) {
         functions.markAsNeeded( func, false );
         WasmCallInstruction call = new WasmCallInstruction( func, callInst.getCodePosition(), callInst.getLineNumber(), callInst.getTypeManager(), false );
         instructions.set( idx, call );
@@ -1051,7 +1127,8 @@ class UnsafeManager {
 
     /**
      * Create the WAT code for an access method of a VarHandle. The parameters of the function are: the unused VarHandle,
-     * the object (field access) or the array and the index (array access), and then the values of the access method.
+     * the object (field access), the array and the index (array access) or nothing (static field access), and then the
+     * values of the access method.
      * WebAssembly is single threaded, that the memory order of the access modes (plain, opaque, acquire/release,
      * volatile) is not relevant.
      * <p>
@@ -1075,13 +1152,22 @@ class UnsafeManager {
         String returnType = name.signature.substring( parser.getIndex() );
 
         boolean isArray = state.fieldName == null;
-        int value = isArray ? 2 : 1; // the index of the first value parameter
+        int value = isArray ? 2 : state.isStatic ? 0 : 1; // the index of the first value parameter
         String fieldSignature = isArray ? state.typeName.substring( 1 ) : state.fieldType;
         AnyType fieldType = new ValueTypeParser( fieldSignature, types ).next();
-        String targetSignature = isArray ? state.typeName : 'L' + state.typeName + ';';
-        String target = "local.get 1" + convert( params.get( 0 ), targetSignature, name ) + (isArray ? " local.get 2" + convert( params.get( 1 ), "I", name ) : "");
-        String load = target + (isArray ? " array.get " + state.typeName : " struct.get " + state.typeName + ' ' + state.fieldName);
-        String store = isArray ? " array.set " + state.typeName : " struct.set " + state.typeName + ' ' + state.fieldName;
+        String target;
+        String load;
+        String store;
+        if( state.isStatic ) {
+            target = "";
+            load = "global.get $" + state.typeName + '.' + state.fieldName;
+            store = " global.set $" + state.typeName + '.' + state.fieldName;
+        } else {
+            String targetSignature = isArray ? state.typeName : 'L' + state.typeName + ';';
+            target = "local.get 1" + convert( params.get( 0 ), targetSignature, name ) + (isArray ? " local.get 2" + convert( params.get( 1 ), "I", name ) : "");
+            load = target + (isArray ? " array.get " + state.typeName : " struct.get " + state.typeName + ' ' + state.fieldName);
+            store = isArray ? " array.set " + state.typeName : " struct.set " + state.typeName + ' ' + state.fieldName;
+        }
         // the values after the target, converted to the type of the field
         String value1 = params.size() > value ? " local.get " + (value + 1) + convert( params.get( value ), fieldSignature, name ) : "";
         String value2 = params.size() > value + 1 ? " local.get " + (value + 2) + convert( params.get( value + 1 ), fieldSignature, name ) : "";
@@ -1311,5 +1397,8 @@ class UnsafeManager {
 
         /** the Java signature of the field type, null for an array */
         String fieldType;
+
+        /** true, if the field is static. This is only possible with a VarHandle. */
+        boolean isStatic;
     }
 }

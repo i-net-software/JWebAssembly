@@ -195,9 +195,12 @@ class BranchManager {
      *            the code positions
      * @param defaultPosition
      *            the code position of the default block
+     * @param branches
+     *            the instructions of a lookupswitch that jump to the positions, the last jump to the default block. null if a
+     *            tableswitch
      */
-    void addSwitchOperator( int startPosition, int lineNumber, @Nullable int[] keys, @Nonnull int[] positions, int defaultPosition ) {
-        allParsedOperations.add( new SwitchParsedBlock( startPosition, lineNumber, keys, positions, defaultPosition ) );
+    void addSwitchOperator( int startPosition, int lineNumber, @Nullable int[] keys, @Nonnull int[] positions, int defaultPosition, @Nullable WasmBlockInstruction[] branches ) {
+        allParsedOperations.add( new SwitchParsedBlock( startPosition, lineNumber, keys, positions, defaultPosition, branches ) );
     }
 
     /**
@@ -995,10 +998,12 @@ class BranchManager {
         SwitchCase switchCase = cases[posCount] = new SwitchCase();
         switchCase.key = Long.MAX_VALUE;
         switchCase.position = switchBlock.defaultPosition;
+        switchCase.branch = isTable ? null : switchBlock.branches[posCount];
         for( int i = 0; i < switchBlock.positions.length; i++ ) {
             switchCase = cases[i] = new SwitchCase();
             switchCase.key = isTable ? i : switchBlock.keys[i];
             switchCase.position = switchBlock.positions[i];
+            switchCase.branch = isTable ? null : switchBlock.branches[i];
         }
 
         // create a block for every switch case position, ordered by the position
@@ -1069,7 +1074,7 @@ class BranchManager {
 
         parent.add( blockNode );
 
-        blockNode = cases[0].node;
+        BranchNode innerNode = blockNode = cases[0].node;
         do {
             calculateSubOperations( blockNode, parsedOperations );
             blockNode = blockNode.parent;
@@ -1080,17 +1085,33 @@ class BranchManager {
             Arrays.sort( cases, ( a, b ) -> Long.compare( a.key, b.key ) );
             int[] data = new int[cases.length];
             for( int i = 0; i < data.length; i++ ) {
-                // count the real depth, there can be extra blocks between the case blocks, for example from a break inside a case
-                int deep = 0;
-                BranchNode node = brTableNode.parent;
-                while( node != cases[i].node ) {
-                    node = node.parent;
-                    deep++;
-                }
-                data[i] = deep;
+                data[i] = calculateDeep( innerNode, cases[i].node );
             }
             brTableNode.data = data;
+        } else {
+            // the BR_IF and BR of a lookupswitch
+            for( SwitchCase caze : cases ) {
+                caze.branch.setData( calculateDeep( innerNode, caze.node ) );
+            }
         }
+    }
+
+    /**
+     * Count the real depth between the most inner block of a switch and the block of a case. There can be extra blocks
+     * between the case blocks, for example from a break inside a case.
+     * 
+     * @param innerNode
+     *            the most inner block
+     * @param caseNode
+     *            the block of the case
+     * @return the depth for a branch
+     */
+    private static int calculateDeep( BranchNode innerNode, BranchNode caseNode ) {
+        int deep = 0;
+        for( BranchNode node = innerNode; node != caseNode; node = node.parent ) {
+            deep++;
+        }
+        return deep;
     }
 
     /**
@@ -1193,6 +1214,7 @@ class BranchManager {
         long key;
         int position;
         BranchNode node;
+        WasmBlockInstruction branch; // only for lookupswitch
     }
 
     /**
@@ -1761,11 +1783,14 @@ class BranchManager {
 
         private int   defaultPosition;
 
-        private SwitchParsedBlock( int startPosition, int lineNumber, @Nullable int[] keys, @Nonnull int[] positions, int defaultPosition ) {
+        private WasmBlockInstruction[] branches;
+
+        private SwitchParsedBlock( int startPosition, int lineNumber, @Nullable int[] keys, @Nonnull int[] positions, int defaultPosition, @Nullable WasmBlockInstruction[] branches ) {
             super( JavaBlockOperator.SWITCH, startPosition, 0, startPosition, lineNumber );
             this.keys = keys;
             this.positions = positions;
             this.defaultPosition = defaultPosition;
+            this.branches = branches;
 
             // calculate the end position of the switch
             int end = defaultPosition;
@@ -2073,8 +2098,9 @@ class BranchManager {
                     }
 
                     AnyType result = stack.pop();
-                    if( result != ValueType.empty && result.isRefType() ) {
+                    if( result == ValueType.empty || result.isRefType() ) {
                         // a ternary operation can produce different types in its branches, for example: c ? new TreeBin() : node
+                        // or the end of the block is not reachable like in a switch expression with: default -> throw new Exception()
                         result = joinBranchTypes( instructions, result );
                     }
                     if( blockType == null ) {
@@ -2098,8 +2124,8 @@ class BranchManager {
          * @param instructions
          *            the instructions of the function
          * @param result
-         *            the type of the fall through value at the end of the block
-         * @return the common super type
+         *            the type of the fall through value at the end of the block, can be empty
+         * @return the common super type or empty if there is no value
          */
         @Nonnull
         private AnyType joinBranchTypes( List<WasmInstruction> instructions, @Nonnull AnyType result ) {
@@ -2127,7 +2153,7 @@ class BranchManager {
                         if( (Integer)blockInstr.getData() == depth ) {
                             AnyType type = findTopValueType( instructions, i );
                             if( type != null ) {
-                                result = joinTypes( result, type );
+                                result = result == ValueType.empty ? type : joinTypes( result, type );
                             }
                         }
                         break;

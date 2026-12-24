@@ -111,6 +111,7 @@ public class ControlFlowOperators extends AbstractBaseTest {
             addParam( list, script, "lookupSwitchWithoutDefault" );
             addParam( list, script, "conditionalInConcatInElse" );
             addParam( list, script, "tableSwitchLarge" );
+            addParam( list, script, "lookupSwitchInIfElse" );
         }
         rule.setTestParameters( list );
         return list;
@@ -1499,6 +1500,56 @@ public class ControlFlowOperators extends AbstractBaseTest {
                 crc = (crc >>> 8) ^ val;
             }
             return crc ^ (-1);
+        }
+
+        /**
+         * A switch with gaps in an IF with an ELSE. The breaks jump behind the ELSE block.
+         */
+        @Export
+        static int lookupSwitchInIfElse() {
+            int hash = 0;
+            for( int x = 0; x < 3; x++ ) {
+                for( int ch = 0; ch < 70; ch++ ) {
+                    hash = hash * 31 + lookupSwitchInIfElse( x, ch );
+                }
+            }
+            return hash;
+        }
+
+        private static int lookupSwitchInIfElse( int x, int ch ) {
+            int result;
+            if( x == 1 ) {
+                switch( ch ) {
+                    case 58:
+                        result = 1;
+                        break;
+                    case 61:
+                    case 33:
+                        result = 2;
+                        if( ch == 61 ) {
+                            result = 3;
+                        } else {
+                            result = 4;
+                        }
+                        break;
+                    case 60:
+                        ch = x + 1;
+                        if( ch != 61 && ch != 33 ) {
+                            result = 6;
+                            break;
+                        }
+                        result = 7;
+                        break;
+                    default:
+                        if( ch == 0 ) {
+                            return 10;
+                        }
+                        result = 11;
+                }
+            } else {
+                result = 12;
+            }
+            return result;
         }
     }
 }

@@ -1,5 +1,5 @@
 /*
-   Copyright 2023 Volker Berlin (i-net software)
+   Copyright 2023 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -48,6 +48,14 @@ public class ReplacementForMethodHandles {
      */
     @Replace( "java/lang/invoke/MethodHandles$Lookup.findVarHandle(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;" )
     Object findVarHandle(Class<?> recv, String name, Class<?> type) {
+        return null;
+    }
+
+    /**
+     * Replacement for Lookup.findStaticVarHandle().
+     */
+    @Replace( "java/lang/invoke/MethodHandles$Lookup.findStaticVarHandle(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;" )
+    Object findStaticVarHandle(Class<?> decl, String name, Class<?> type) {
         return null;
     }
 

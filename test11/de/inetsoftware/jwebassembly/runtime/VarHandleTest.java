@@ -70,6 +70,9 @@ public class VarHandleTest extends AbstractBaseTest {
             addParam( list, script, "unboxingValue" );
             addParam( list, script, "boxingArray" );
             addParam( list, script, "fences" );
+            addParam( list, script, "staticInt" );
+            addParam( list, script, "staticLong" );
+            addParam( list, script, "staticObject" );
         }
         rule.setTestParameters( list );
 
@@ -100,6 +103,12 @@ public class VarHandleTest extends AbstractBaseTest {
 
         private static final VarHandle INTEGER;
 
+        private static final VarHandle STATIC_INT;
+
+        private static final VarHandle STATIC_LONG;
+
+        private static final VarHandle STATIC_STR;
+
         private static final VarHandle INT_ARRAY  = MethodHandles.arrayElementVarHandle( int[].class );
 
         private static final VarHandle LONG_ARRAY = MethodHandles.arrayElementVarHandle( long[].class );
@@ -119,6 +128,9 @@ public class VarHandleTest extends AbstractBaseTest {
                 CHAR = l.findVarHandle( TestData.class, "c", char.class );
                 BYTE = l.findVarHandle( TestData.class, "by", byte.class );
                 INTEGER = l.findVarHandle( TestData.class, "integer", Integer.class );
+                STATIC_INT = l.findStaticVarHandle( TestData.class, "staticInt", int.class );
+                STATIC_LONG = l.findStaticVarHandle( TestData.class, "staticLong", long.class );
+                STATIC_STR = l.findStaticVarHandle( TestData.class, "staticStr", String.class );
             } catch( ReflectiveOperationException e ) {
                 throw new ExceptionInInitializerError( e );
             }
@@ -441,6 +453,33 @@ public class VarHandleTest extends AbstractBaseTest {
             VarHandle.storeStoreFence();
             return 42;
         }
+
+        @Export
+        static int staticInt() {
+            STATIC_INT.set( 7 );
+            int result = (int)STATIC_INT.getAndAdd( 5 ); // 7
+            result = result * 100 + (int)STATIC_INT.getAndBitwiseOr( 3 ); // 12
+            result = result * 100 + (int)STATIC_INT.getAndSet( 20 ); // 15
+            result = result * 10 + (STATIC_INT.compareAndSet( 20, 21 ) ? 1 : 0);
+            result = result * 10 + (STATIC_INT.compareAndSet( 20, 22 ) ? 1 : 0);
+            return result * 100 + (int)STATIC_INT.getVolatile();
+        }
+
+        @Export
+        static long staticLong() {
+            // the field is only used via the VarHandle
+            STATIC_LONG.set( 0L );
+            long result = (long)STATIC_LONG.getAndAdd( 0x100000000L );
+            result += (long)STATIC_LONG.compareAndExchange( 0x100000000L, 5L );
+            return result + (long)STATIC_LONG.getAcquire();
+        }
+
+        @Export
+        static DOMString staticObject() {
+            STATIC_STR.setRelease( "abc" );
+            String result = (String)STATIC_STR.getAndSet( "def" );
+            return JSObject.domString( result + TestData.staticStr );
+        }
     }
 
     static class TestData {
@@ -463,5 +502,11 @@ public class VarHandleTest extends AbstractBaseTest {
         byte    by;
 
         Integer integer;
+
+        static int    staticInt;
+
+        static long   staticLong;
+
+        static String staticStr;
     }
 }

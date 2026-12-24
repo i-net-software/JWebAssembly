@@ -435,6 +435,28 @@ class ReplacementForClass<T> {
     }
 
     /**
+     * Replacement of the Java method componentType(), exists since Java 12
+     */
+    public ReplacementForClass<?> componentType() {
+        return getComponentType();
+    }
+
+    /**
+     * Replacement of the native Java method isHidden(), exists since Java 15
+     */
+    public boolean isHidden() {
+        return false;
+    }
+
+    /**
+     * Replacement of the Java method isRecord(), exists since Java 16
+     */
+    public boolean isRecord() {
+        ReplacementForClass<?> superClass = getSuperclass();
+        return superClass != null && "java.lang.Record".equals( superClass.getName() );
+    }
+
+    /**
      * Replacement of the native Java method getModifiers()
      */
     public int getModifiers() {

@@ -793,6 +793,7 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
         int defaultPosition = startPosition + byteCode.readInt();
         int[] keys;
         int[] positions;
+        WasmBlockInstruction[] branches = null;
         if( isLookupSwitch ) { // lookupswitch
             int count = byteCode.readInt();
             keys = new int[count];
@@ -802,38 +803,16 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                 positions[i] = startPosition + byteCode.readInt();
             }
             int tempI32 = getTempVariable( ValueType.i32, codePos, Integer.MAX_VALUE );
-            int block = 0;
-            int defaultBlock = -1;
-            int currentPos = -1;
             addLoadStoreInstruction( ValueType.i32, false, tempI32, codePos, lineNumber );
-            do {
-                int nextPos = findNext( currentPos, positions );
-                if( nextPos == currentPos ) {
-                    break;
-                }
-                currentPos = nextPos;
-                if( defaultBlock < 0 ) {
-                    if( defaultPosition <= currentPos ) {
-                        defaultBlock = block;
-                        if( defaultPosition < currentPos ) {
-                            block++;
-                        }
-                    }
-                }
-                for( int i = 0; i < positions.length; i++ ) {
-                    if( positions[i] == currentPos ) {
-                        addLoadStoreInstruction( ValueType.i32, true, tempI32, codePos, lineNumber );
-                        addConstInstruction( keys[i], ValueType.i32, codePos, lineNumber );
-                        addNumericInstruction( NumericOperator.eq, ValueType.i32, codePos, lineNumber );
-                        addBlockInstruction( WasmBlockOperator.BR_IF, block, codePos, lineNumber );
-                    }
-                }
-                block++;
-            } while( true );
-            if( defaultBlock < 0 ) {
-                defaultBlock = block;
+            // the deep of the branches is set from the BranchManager if the blocks of the cases are known
+            branches = new WasmBlockInstruction[count + 1];
+            for( int i = 0; i < count; i++ ) {
+                addLoadStoreInstruction( ValueType.i32, true, tempI32, codePos, lineNumber );
+                addConstInstruction( keys[i], ValueType.i32, codePos, lineNumber );
+                addNumericInstruction( NumericOperator.eq, ValueType.i32, codePos, lineNumber );
+                branches[i] = addSwitchBranch( WasmBlockOperator.BR_IF, codePos, lineNumber );
             }
-            addBlockInstruction( WasmBlockOperator.BR, defaultBlock, codePos, lineNumber );
+            branches[count] = addSwitchBranch( WasmBlockOperator.BR, codePos, lineNumber );
         } else {
             int low = byteCode.readInt();
             keys = null;
@@ -847,28 +826,25 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                 addNumericInstruction( NumericOperator.sub, ValueType.i32, codePos, lineNumber );
             }
         }
-        branchManager.addSwitchOperator( startPosition, lineNumber, keys, positions, defaultPosition );
+        branchManager.addSwitchOperator( startPosition, lineNumber, keys, positions, defaultPosition, branches );
     }
 
     /**
-     * Find the next higher value.
+     * Add a branch of a lookupswitch. The deep is not known yet.
      * 
-     * @param current
-     *            the current value
-     * @param values
-     *            the unordered list of values
-     * @return the next value or current value if not found.
+     * @param op
+     *            the operation, BR_IF for a case or BR for the default
+     * @param codePos
+     *            the code position/offset in the Java method
+     * @param lineNumber
+     *            the line number in the Java source code
+     * @return the added instruction
      */
-    private static int findNext( int current, int[] values ) {
-        boolean find = false;
-        int next = Integer.MAX_VALUE;
-        for( int val : values ) {
-            if( val > current && val <= next ) {
-                next = val;
-                find = true;
-            }
-        }
-        return find ? next : current;
+    @Nonnull
+    private WasmBlockInstruction addSwitchBranch( WasmBlockOperator op, int codePos, int lineNumber ) {
+        WasmBlockInstruction branch = new WasmBlockInstruction( op, 0, codePos, lineNumber );
+        getInstructions().add( branch );
+        return branch;
     }
 
     /**

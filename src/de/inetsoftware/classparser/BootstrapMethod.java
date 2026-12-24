@@ -52,6 +52,9 @@ public abstract class BootstrapMethod {
             case "java/lang/invoke/StringConcatFactory.makeConcatWithConstants(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;":
                 return new StringConcatFactoryBootstrap( input, constantPool, factoryMethod );
 
+            case "java/lang/runtime/ObjectMethods.bootstrap(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/TypeDescriptor;Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;":
+                return new ObjectMethodsBootstrap( input, constantPool, factoryMethod );
+
             default:
                 throw new IOException( "Unknown invoke dynamic bootstrap factory: " + factory );
         }
