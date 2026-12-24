@@ -231,6 +231,9 @@ public class RecordTest extends AbstractBaseTest {
             int result = bit( 1, new Floating( 0.0F, -0.0 ).equals( new Floating( 0.0F, -0.0 ) ) );
             result = bit( result, new Floating( 0.0F, 0 ).equals( new Floating( -0.0F, 0 ) ) );
             result = bit( result, new Floating( 0, 0.0 ).equals( new Floating( 0, -0.0 ) ) );
+            result = bit( result, new Floating( Float.NaN, Double.NaN ).equals( new Floating( Float.NaN, Double.NaN ) ) );
+            result = bit( result, new Floating( Float.NaN, 0 ).equals( new Floating( 1, 0 ) ) );
+            result = bit( result, new Floating( 0, 1 ).equals( new Floating( 0, Double.NaN ) ) );
             return result;
         }
 

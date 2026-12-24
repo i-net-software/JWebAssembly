@@ -520,15 +520,19 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                         addConvertInstruction( ValueTypeConvertion.i2s, codePos, lineNumber );
                         break;
                     case 148: // lcmp
-                        opCompare( ValueType.i64, byteCode, codePos, lineNumber );
+                        opCompare( ValueType.i64, 0, byteCode, codePos, lineNumber );
                         break;
                     case 149: // fcmpl
+                        opCompare( ValueType.f32, -1, byteCode, codePos, lineNumber );
+                        break;
                     case 150: // fcmpg
-                        opCompare( ValueType.f32, byteCode, codePos, lineNumber );
+                        opCompare( ValueType.f32, 1, byteCode, codePos, lineNumber );
                         break;
                     case 151: // dcmpl
+                        opCompare( ValueType.f64, -1, byteCode, codePos, lineNumber );
+                        break;
                     case 152: // dcmpg
-                        opCompare( ValueType.f64, byteCode, codePos, lineNumber );
+                        opCompare( ValueType.f64, 1, byteCode, codePos, lineNumber );
                         break;
                     case 153: // ifeq
                         opIfCondition( NumericOperator.eq, byteCode, codePos, lineNumber );
@@ -894,8 +898,14 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
      * Handle the different compare operator. The compare operator returns the integer values -1, 0 or 1. There is no
      * equivalent in WebAssembly. That we need to read the next operation to find an equivalent.
      * 
+     * In WebAssembly all compare operators except "ne" are false if one of the values is NaN. If Java jumps with NaN then
+     * the negated opposite operator is used.
+     * 
      * @param valueType
      *            the value type of the compared
+     * @param nanResult
+     *            the result of the Java compare operator if one of the values is NaN: -1 (fcmpl, dcmpl), 1 (fcmpg, dcmpg)
+     *            or 0 if NaN is not possible
      * @param byteCode
      *            current byte code stream to read the next operation.
      * @param codePos
@@ -905,9 +915,10 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
      * @throws IOException
      *             if any I/O errors occur.
      */
-    private void opCompare( ValueType valueType, CodeInputStream byteCode, int codePos, int lineNumber ) throws IOException {
+    private void opCompare( ValueType valueType, int nanResult, CodeInputStream byteCode, int codePos, int lineNumber ) throws IOException {
         codePos = byteCode.getCodePosition();
         NumericOperator numOp;
+        boolean negate = false;
         int nextOp = byteCode.read();
         switch( nextOp ) {
             case 153: // ifeq
@@ -917,22 +928,29 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                 numOp = NumericOperator.ne;
                 break;
             case 155: // iflt
-                numOp = NumericOperator.lt;
+                negate = nanResult < 0;
+                numOp = negate ? NumericOperator.ge : NumericOperator.lt;
                 break;
             case 156: // ifge
-                numOp = NumericOperator.ge;
+                negate = nanResult > 0;
+                numOp = negate ? NumericOperator.lt : NumericOperator.ge;
                 break;
             case 157: // ifgt
-                numOp = NumericOperator.gt;
+                negate = nanResult > 0;
+                numOp = negate ? NumericOperator.le : NumericOperator.gt;
                 break;
             case 158: // ifle
-                numOp = NumericOperator.le;
+                negate = nanResult < 0;
+                numOp = negate ? NumericOperator.gt : NumericOperator.le;
                 break;
             default:
                 throw new WasmException( "Unexpected compare sub operation: " + nextOp, -1 );
         }
         int offset = byteCode.readShort();
         WasmNumericInstruction compare = addNumericInstruction( numOp, valueType, codePos, lineNumber );
+        if( negate ) {
+            compare.negateResult();
+        }
         branchManager.addIfOperator( codePos, offset, byteCode.getLineNumber(), compare );
     }
 

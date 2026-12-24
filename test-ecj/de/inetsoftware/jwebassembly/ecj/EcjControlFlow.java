@@ -153,6 +153,100 @@ public class EcjControlFlow {
     }
 
     @Export
+    public static int whileLoopFloatNaN() {
+        return whileLoopCompare( whileLoopCompare( whileLoopCompare( 1, Float.NaN, 1F ), 1F, Float.NaN ), Float.NaN, Float.NaN );
+    }
+
+    @Export
+    public static int whileLoopFloatNumbers() {
+        return whileLoopCompare( whileLoopCompare( whileLoopCompare( 1, 1F, 2F ), 2F, 1F ), 2F, 2F );
+    }
+
+    /**
+     * The condition is at the end of the loop and must be negated. This is with NaN not the same as the opposite operator.
+     */
+    private static int whileLoopCompare( int result, float a, float b ) {
+        int count = 0;
+        while( count < 2 && a < b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a <= b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a > b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a >= b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a == b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a != b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        return result;
+    }
+
+    @Export
+    public static int whileLoopDoubleNaN() {
+        return whileLoopCompare( whileLoopCompare( whileLoopCompare( 1, Double.NaN, 1.0 ), 1.0, Double.NaN ), Double.NaN, Double.NaN );
+    }
+
+    @Export
+    public static int whileLoopDoubleNumbers() {
+        return whileLoopCompare( whileLoopCompare( whileLoopCompare( 1, 1.0, 2.0 ), 2.0, 1.0 ), 2.0, 2.0 );
+    }
+
+    /**
+     * The condition is at the end of the loop and must be negated. This is with NaN not the same as the opposite operator.
+     */
+    private static int whileLoopCompare( int result, double a, double b ) {
+        int count = 0;
+        while( count < 2 && a < b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a <= b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a > b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a >= b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a == b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        count = 0;
+        while( count < 2 && a != b ) {
+            count++;
+        }
+        result = result * 3 + count;
+        return result;
+    }
+
+    @Export
     public static int wideThenBranch() {
         return wide( true );
     }

@@ -1734,6 +1734,11 @@ class BranchManager {
          * Negate the compare operation of this instruction. For example from an != operator it convert to == operator.
          */
         private void negateCompare() {
+            if( instr.isFloatingPoint() && instr.numOp != NumericOperator.eq && instr.numOp != NumericOperator.ne ) {
+                // with NaN the opposite operator is not the negation, for example !(a < b) is not a >= b
+                instr.negateResult();
+                return;
+            }
             NumericOperator newOp;
             switch( instr.numOp ) {
                 case eq:

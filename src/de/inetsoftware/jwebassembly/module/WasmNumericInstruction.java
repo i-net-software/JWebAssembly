@@ -1,5 +1,5 @@
 /*
-   Copyright 2018 - 2022 Volker Berlin (i-net software)
+   Copyright 2018 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +38,12 @@ class WasmNumericInstruction extends WasmInstruction {
     private final ValueType valueType;
 
     /**
+     * If the result of the compare operation must be negated. The opposite operator can not be used for floating point
+     * types because with NaN both operators are false.
+     */
+    private boolean         not;
+
+    /**
      * Create an instance of numeric operation.
      * 
      * @param numOp
@@ -56,6 +62,22 @@ class WasmNumericInstruction extends WasmInstruction {
     }
 
     /**
+     * If this is an operation with floating point values.
+     * 
+     * @return true, if float or double
+     */
+    boolean isFloatingPoint() {
+        return valueType == ValueType.f32 || valueType == ValueType.f64;
+    }
+
+    /**
+     * Negate the boolean result of this compare operation.
+     */
+    void negateResult() {
+        not = !not;
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -68,6 +90,9 @@ class WasmNumericInstruction extends WasmInstruction {
      */
     public void writeTo( @Nonnull ModuleWriter writer ) throws IOException {
         writer.writeNumericOperator( numOp, valueType );
+        if( not ) {
+            writer.writeNumericOperator( NumericOperator.eqz, ValueType.i32 );
+        }
     }
 
     /**
@@ -139,6 +164,6 @@ class WasmNumericInstruction extends WasmInstruction {
      */
     @Override
     public String toString() {
-        return getClass().getSimpleName() + ": " + valueType + '.' + numOp;
+        return getClass().getSimpleName() + ": " + valueType + '.' + numOp + (not ? " not" : "");
     }
 }
