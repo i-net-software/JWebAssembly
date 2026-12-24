@@ -22,8 +22,10 @@ import java.util.Collection;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicMarkableReference;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
+import java.util.concurrent.atomic.AtomicStampedReference;
 
 import org.junit.ClassRule;
 import org.junit.runners.Parameterized.Parameters;
@@ -62,6 +64,8 @@ public class UnsafeTest extends AbstractBaseTest {
             addParam( list, script, "atomicReferenceFieldUpdater" );
             addParam( list, script, "atomicReferenceFieldUpdaterDirect" );
             addParam( list, script, "putLong" );
+            addParam( list, script, "atomicMarkableReference" );
+            addParam( list, script, "atomicStampedReference" );
         }
         rule.setTestParameters( list );
 
@@ -204,6 +208,26 @@ public class UnsafeTest extends AbstractBaseTest {
         static int putLong() {
             ThreadLocalRandom.current().nextInt();
             return 42;
+        }
+
+        @Export
+        static int atomicMarkableReference() {
+            String value = "value";
+            AtomicMarkableReference<String> obj = new AtomicMarkableReference<>( value, false );
+            int result = obj.compareAndSet( value, "other", false, true ) ? 1 : 0;
+            result += obj.compareAndSet( value, "third", false, true ) ? 0 : 10;
+            result += obj.isMarked() ? 100 : 0;
+            result += "other".equals( obj.getReference() ) ? 1000 : 0;
+            return result;
+        }
+
+        @Export
+        static int atomicStampedReference() {
+            String value = "value";
+            AtomicStampedReference<String> obj = new AtomicStampedReference<>( value, 3 );
+            int result = obj.compareAndSet( value, "other", 3, 42 ) ? 1000 : 0;
+            result += obj.compareAndSet( value, "third", 3, 7 ) ? 0 : 100;
+            return result + obj.getStamp();
         }
     }
 }
