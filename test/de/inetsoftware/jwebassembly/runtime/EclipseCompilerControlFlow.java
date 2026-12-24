@@ -52,6 +52,10 @@ public class EclipseCompilerControlFlow extends AbstractBaseTest {
             addParam( list, script, "nestedLoopsInElse_13" );
             addParam( list, script, "forLoopInElse_3" );
             addParam( list, script, "forLoopInElse_13" );
+            addParam( list, script, "whileLoopFloatNaN" );
+            addParam( list, script, "whileLoopFloatNumbers" );
+            addParam( list, script, "whileLoopDoubleNaN" );
+            addParam( list, script, "whileLoopDoubleNumbers" );
             addParam( list, script, "wideThenBranch" );
             addParam( list, script, "wideElseBranch" );
         }
