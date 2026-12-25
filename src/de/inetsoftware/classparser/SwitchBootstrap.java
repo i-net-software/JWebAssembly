@@ -46,8 +46,8 @@ public class SwitchBootstrap extends BootstrapMethod {
     }
 
     /**
-     * Replace the labels that are dynamic constants with a reference to the enum constant. This is possible if all bootstrap
-     * methods of the class are loaded.
+     * Replace the labels that are dynamic constants with a reference to the enum constant or with the descriptor of the
+     * primitive type. This is possible if all bootstrap methods of the class are loaded.
      *
      * @param bootstrapMethods
      *            all bootstrap methods of the class
@@ -56,13 +56,18 @@ public class SwitchBootstrap extends BootstrapMethod {
      * @param className
      *            the name of the class with the switch
      * @throws IOException
-     *             if the dynamic constant is not an enum constant
+     *             if the dynamic constant is not an enum constant or a primitive class
      */
     void resolveLabels( BootstrapMethod[] bootstrapMethods, int idx, String className ) throws IOException {
         this.className = className;
         uniqueName = methodName + '.' + idx;
         for( int i = 0; i < labels.length; i++ ) {
             if( labels[i] instanceof ConstantInvokeDynamic ) {
+                ConstantInvokeDynamic constant = (ConstantInvokeDynamic)labels[i];
+                if( bootstrapMethods[constant.getBootstrapMethodIndex()] instanceof PrimitiveClassBootstrap ) {
+                    labels[i] = constant.getName().charAt( 0 );
+                    continue;
+                }
                 // EnumDesc.of( ClassDesc.of( "com.foo.Bar" ), "NAME" )
                 Object[] enumDesc = getArguments( labels[i], bootstrapMethods, "java/lang/Enum$EnumDesc", 3 );
                 Object[] classDesc = getArguments( enumDesc[1], bootstrapMethods, "java/lang/constant/ClassDesc", 2 );
@@ -140,6 +145,7 @@ public class SwitchBootstrap extends BootstrapMethod {
      * <li>String - the value must be equal
      * <li>Integer - the value must be a Character or a Number with the same integer value
      * <li>ConstantFieldRef - the value must be the enum constant
+     * <li>Character - the descriptor of a primitive type, the value must have this type
      * </ul>
      *
      * @param selectorType

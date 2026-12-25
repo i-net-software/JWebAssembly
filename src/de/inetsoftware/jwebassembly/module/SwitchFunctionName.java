@@ -48,6 +48,10 @@ class SwitchFunctionName extends SyntheticFunctionName {
 
     private static final String SUPPORT_CLASS = "de/inetsoftware/jwebassembly/module/nativecode/SwitchSupport";
 
+    /** The Java descriptor of the switch value. */
+    @Nonnull
+    private final String        selectorType;
+
     @Nonnull
     private final Object[]      labels;
 
@@ -66,7 +70,8 @@ class SwitchFunctionName extends SyntheticFunctionName {
      */
     SwitchFunctionName( @Nonnull SwitchBootstrap bootstrap, @Nonnull String signature, @Nonnull TypeManager types ) {
         super( bootstrap.getClassName(), '.' + bootstrap.getUniqueName(), signature );
-        this.labels = bootstrap.getLabels( signature.substring( 1, signature.lastIndexOf( "I)I" ) ) );
+        this.selectorType = signature.substring( 1, signature.lastIndexOf( "I)I" ) );
+        this.labels = bootstrap.getLabels( selectorType );
         this.types = types;
     }
 
@@ -87,11 +92,14 @@ class SwitchFunctionName extends SyntheticFunctionName {
         codeBuilder.reset( null, null, getSignature( types ) );
         AnyType valueType = new ValueTypeParser( signature, types ).next();
 
-        // if( value == null ) return -1;
         int pos = 0;
-        codeBuilder.addLoadStoreInstruction( valueType, true, VALUE, pos, -1 );
-        codeBuilder.addNumericInstruction( NumericOperator.ifnull, ValueType.i32, pos, -1 );
-        addIfReturn( codeBuilder, -1, pos );
+        boolean isPrimitive = selectorType.length() == 1; // a record component since Java 25
+        if( !isPrimitive ) {
+            // if( value == null ) return -1;
+            codeBuilder.addLoadStoreInstruction( valueType, true, VALUE, pos, -1 );
+            codeBuilder.addNumericInstruction( NumericOperator.ifnull, ValueType.i32, pos, -1 );
+            addIfReturn( codeBuilder, -1, pos );
+        }
 
         for( int i = 0; i < labels.length; i++ ) {
             // if( restart <= i && value matches label ) return i;
@@ -100,7 +108,11 @@ class SwitchFunctionName extends SyntheticFunctionName {
             codeBuilder.addConstInstruction( i, ValueType.i32, pos, -1 );
             codeBuilder.addNumericInstruction( NumericOperator.le, ValueType.i32, pos, -1 );
             codeBuilder.addBlockInstruction( WasmBlockOperator.IF, ValueType.empty, pos, -1 );
-            addMatch( codeBuilder, valueType, labels[i], pos );
+            if( isPrimitive ) {
+                addPrimitiveMatch( codeBuilder, labels[i], pos );
+            } else {
+                addMatch( codeBuilder, valueType, labels[i], pos );
+            }
             addIfReturn( codeBuilder, i, pos );
             codeBuilder.addBlockInstruction( WasmBlockOperator.END, null, pos, -1 );
         }
@@ -136,6 +148,24 @@ class SwitchFunctionName extends SyntheticFunctionName {
         } else {
             throw new WasmException( "Unsupported label of a switch: " + label, -1 );
         }
+    }
+
+    /**
+     * Add the code that check if a primitive value matches to the label. The result is a boolean on the stack. Without
+     * preview features the Java compiler creates only labels with the type of the value. Such a label matches always.
+     *
+     * @param codeBuilder
+     *            the target for the instructions
+     * @param label
+     *            the label
+     * @param pos
+     *            the code position
+     */
+    private void addPrimitiveMatch( @Nonnull WasmCodeBuilder codeBuilder, Object label, int pos ) {
+        if( !(label instanceof Character) || selectorType.charAt( 0 ) != (Character)label ) {
+            throw new WasmException( "Unsupported label of a switch with the primitive type " + selectorType + ": " + label, -1 );
+        }
+        codeBuilder.addConstInstruction( 1, ValueType.i32, pos, -1 );
     }
 
     /**

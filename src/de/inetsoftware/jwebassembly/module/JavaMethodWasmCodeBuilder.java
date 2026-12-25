@@ -760,7 +760,7 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                 }
                 wide = false;
             }
-            unsafeManager.replaceUnsafe( getInstructions() );
+            unsafeManager.replaceUnsafe( getInstructions(), classFile.getThisClass().getName() );
             branchManager.calculate();
             branchManager.handle( byteCode ); // add branch operations
             if( returnType != null && !isEndsWithReturn() ) {

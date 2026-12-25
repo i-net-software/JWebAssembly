@@ -20,11 +20,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 import de.inetsoftware.classparser.FieldInfo;
 import de.inetsoftware.jwebassembly.WasmException;
@@ -94,11 +96,20 @@ class UnsafeManager {
     /** The factory for VarHandles of array elements. */
     static final String                              ARRAY_ELEMENT_VARHANDLE = "java/lang/invoke/MethodHandles.arrayElementVarHandle(Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;";
 
+    /** The helper method for Lookup.findVarHandle() in Java 25. The field is declared in the class of the caller. */
+    static final String                              FIND_VARHANDLE_CALLER = "jdk/internal/invoke/MhUtil.findVarHandle(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;";
+
+    /** The helper method for Lookup.findVarHandle() in Java 25. */
+    static final String                              FIND_VARHANDLE_CLASS = "jdk/internal/invoke/MhUtil.findVarHandle(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;";
+
     /** The helper method for Unsafe.objectFieldOffset() in AtomicMarkableReference of Java 8 */
     static final String                              MARKABLE_FIELD_OFFSET = "java/util/concurrent/atomic/AtomicMarkableReference.objectFieldOffset(Lsun/misc/Unsafe;Ljava/lang/String;Ljava/lang/Class;)J";
 
     /** The helper method for Unsafe.objectFieldOffset() in AtomicStampedReference of Java 8 */
     static final String                              STAMPED_FIELD_OFFSET = "java/util/concurrent/atomic/AtomicStampedReference.objectFieldOffset(Lsun/misc/Unsafe;Ljava/lang/String;Ljava/lang/Class;)J";
+
+    /** The helper method in ForkJoinPool of Java 25 that calculates the offset of an array element. */
+    static final String                              SLOT_OFFSET = "java/util/concurrent/ForkJoinPool.slotOffset(I)J";
 
     /** The factory of Lookup. The Lookup is only used for findVarHandle() which is replaced. */
     static final String                              LOOKUP = "java/lang/invoke/MethodHandles.lookup()Ljava/lang/invoke/MethodHandles$Lookup;";
@@ -117,6 +128,10 @@ class UnsafeManager {
 
     @Nonnull
     private final HashMap<Integer, UnsafeState>      localStates  = new HashMap<>();
+
+    /** The states of the offsets that are direct a parameter of the access function. The key is the placeholder of the offset. */
+    @Nonnull
+    private final IdentityHashMap<WasmInstruction, UnsafeState> directStates = new IdentityHashMap<>();
 
     /**
      * Create an instance of the manager
@@ -137,12 +152,15 @@ class UnsafeManager {
      * 
      * @param instructions
      *            the instruction list of a function/method
+     * @param className
+     *            the name of the class with the function/method like: java/lang/String
      * @throws IOException
      *             If any I/O error occur
      */
-    void replaceUnsafe( @Nonnull List<WasmInstruction> instructions ) throws IOException {
+    void replaceUnsafe( @Nonnull List<WasmInstruction> instructions, @Nonnull String className ) throws IOException {
         // search for Unsafe function calls
         localStates.clear();
+        directStates.clear();
         for( int i = 0; i < instructions.size(); i++ ) {
             WasmInstruction instr = instructions.get( i );
             switch( instr.getType() ) {
@@ -163,6 +181,12 @@ class UnsafeManager {
                             switch( callInst.getFunctionName().signatureName ) {
                                 case ARRAY_ELEMENT_VARHANDLE:
                                     patch_arrayElementVarHandle( instructions, i, callInst );
+                                    break;
+                                case FIND_VARHANDLE_CALLER:
+                                    patch_findVarHandle( instructions, i, callInst, false, className );
+                                    break;
+                                case FIND_VARHANDLE_CLASS:
+                                    patch_findVarHandle( instructions, i, callInst, false, null );
                                     break;
                                 case MARKABLE_FIELD_OFFSET:
                                 case STAMPED_FIELD_OFFSET:
@@ -199,6 +223,8 @@ class UnsafeManager {
         }
         switch( name.signatureName ) {
             case ARRAY_ELEMENT_VARHANDLE:
+            case FIND_VARHANDLE_CALLER:
+            case FIND_VARHANDLE_CLASS:
             case LOOKUP:
             case MARKABLE_FIELD_OFFSET:
             case STAMPED_FIELD_OFFSET:
@@ -245,6 +271,7 @@ class UnsafeManager {
                 break;
             case "sun/misc/Unsafe.arrayBaseOffset(Ljava/lang/Class;)I":
             case "jdk/internal/misc/Unsafe.arrayBaseOffset(Ljava/lang/Class;)I":
+            case "jdk/internal/misc/Unsafe.arrayBaseOffset(Ljava/lang/Class;)J": // Java 25
                 patch_arrayBaseOffset( instructions, idx, callInst );
                 break;
             case "sun/misc/Unsafe.arrayIndexScale(Ljava/lang/Class;)I":
@@ -288,6 +315,8 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.getAndSetInt(Ljava/lang/Object;JI)I":
             case "jdk/internal/misc/Unsafe.putIntRelease(Ljava/lang/Object;JI)V":
             case "jdk/internal/misc/Unsafe.putInt(Ljava/lang/Object;JI)V":
+            case "jdk/internal/misc/Unsafe.putIntVolatile(Ljava/lang/Object;JI)V":
+            case "jdk/internal/misc/Unsafe.putByte(Ljava/lang/Object;JB)V":
             case "jdk/internal/misc/Unsafe.getAndAddLong(Ljava/lang/Object;JJ)J":
             case "jdk/internal/misc/Unsafe.getAndSetLong(Ljava/lang/Object;JJ)J":
             case "jdk/internal/misc/Unsafe.putLongRelease(Ljava/lang/Object;JJ)V":
@@ -297,6 +326,7 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.putObjectRelease(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.getAndBitwiseAndInt(Ljava/lang/Object;JI)I":
             case "jdk/internal/misc/Unsafe.getAndBitwiseOrInt(Ljava/lang/Object;JI)I":
+            case "jdk/internal/misc/Unsafe.getAndBitwiseOrLong(Ljava/lang/Object;JJ)J":
             case "jdk/internal/misc/Unsafe.putIntOpaque(Ljava/lang/Object;JI)V":
             case "jdk/internal/misc/Unsafe.putLongOpaque(Ljava/lang/Object;JJ)V":
             case "jdk/internal/misc/Unsafe.putReference(Ljava/lang/Object;JLjava/lang/Object;)V":
@@ -304,11 +334,13 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.putReferenceVolatile(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.putReferenceOpaque(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.getAndSetReference(Ljava/lang/Object;JLjava/lang/Object;)Ljava/lang/Object;":
+            case "jdk/internal/misc/Unsafe.getAndSetBoolean(Ljava/lang/Object;JZ)Z":
                 patchFieldFunction( instructions, idx, callInst, name, 2 );
                 break;
             case "sun/misc/Unsafe.compareAndSwapInt(Ljava/lang/Object;JII)Z":
             case "sun/misc/Unsafe.compareAndSwapLong(Ljava/lang/Object;JJJ)Z":
             case "sun/misc/Unsafe.compareAndSwapObject(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
+            case "jdk/internal/misc/Unsafe.compareAndSetBoolean(Ljava/lang/Object;JZZ)Z":
             case "jdk/internal/misc/Unsafe.compareAndSetInt(Ljava/lang/Object;JII)Z":
             case "jdk/internal/misc/Unsafe.compareAndSetLong(Ljava/lang/Object;JJJ)Z":
             case "jdk/internal/misc/Unsafe.compareAndSetObject(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
@@ -328,6 +360,7 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.compareAndExchangeLong(Ljava/lang/Object;JJJ)J":
             case "jdk/internal/misc/Unsafe.compareAndExchangeLongAcquire(Ljava/lang/Object;JJJ)J":
             case "jdk/internal/misc/Unsafe.compareAndExchangeLongRelease(Ljava/lang/Object;JJJ)J":
+            case "jdk/internal/misc/Unsafe.compareAndExchangeReference(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;":
                 patchFieldFunction( instructions, idx, callInst, name, 3 );
                 break;
             case "java/util/concurrent/atomic/AtomicReferenceFieldUpdater.compareAndSet(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z":
@@ -339,6 +372,7 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.getIntUnaligned(Ljava/lang/Object;JZ)I":
             case "jdk/internal/misc/Unsafe.getLongUnaligned(Ljava/lang/Object;J)J":
             case "jdk/internal/misc/Unsafe.getLongUnaligned(Ljava/lang/Object;JZ)J":
+            case "jdk/internal/misc/Unsafe.putCharUnaligned(Ljava/lang/Object;JC)V":
             case "jdk/internal/misc/Unsafe.copyMemory(Ljava/lang/Object;JLjava/lang/Object;JJ)V":
             case "jdk/internal/misc/Unsafe.copySwapMemory(Ljava/lang/Object;JLjava/lang/Object;JJJ)V":
                 patch_unsupportedMemoryAccess( instructions, idx, callInst, name );
@@ -369,7 +403,8 @@ class UnsafeManager {
     }
 
     /**
-     * Replace a call to Unsafe.getUnsafe() with a NOP operation.
+     * Replace a call to Unsafe.getUnsafe() with a NOP operation. If the value is not saved in a variable then it is replaced
+     * with null.
      * 
      * @param instructions
      *            the instruction list of a function/method
@@ -380,9 +415,13 @@ class UnsafeManager {
         WasmInstruction instr = instructions.get( idx + 1 );
 
         // assign to a static field or to a local variable like in java.util.concurrent.ForkJoinWorkerThread$InnocuousForkJoinWorkerThread of Java 8
-        int to = idx + (instr.getType() == Type.Global || instr.getType() == Type.Local ? 2 : 1);
-
-        nop( instructions, idx, to );
+        if( instr.getType() == Type.Global || instr.getType() == Type.Local ) {
+            nop( instructions, idx, idx + 2 );
+        } else {
+            // a direct method call on it like in jdk.internal.vm.ScopedValueContainer of Java 25
+            WasmCallInstruction callInst = (WasmCallInstruction)instructions.get( idx );
+            instructions.set( idx, new WasmStructInstruction( StructOperator.NULL, callInst.getFunctionName().className, null, callInst.getCodePosition(), callInst.getLineNumber(), callInst.getTypeManager() ) );
+        }
     }
 
     /**
@@ -527,7 +566,8 @@ class UnsafeManager {
      *             If any I/O error occur
      */
     private void patch_objectFieldOffset_Java11( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst, int classParamIdx, int nameParamIdx ) throws IOException {
-        UnsafeState state = findUnsafeState( instructions, idx );
+        boolean isDirect = isDirectParameter( instructions.get( idx + 1 ) );
+        UnsafeState state = isDirect ? new UnsafeState() : findUnsafeState( instructions, idx );
 
         // objectFieldOffset() has 3 parameters THIS(Unsafe), class and the fieldname
         List<WasmInstruction> paramInstructions = instructions.subList( 0, idx );
@@ -541,7 +581,43 @@ class UnsafeManager {
         state.typeName = getClassConst( instructions, stackValue );
 
         useFieldName( state );
-        nop( instructions, from, idx + 2 );
+        if( isDirect ) {
+            // the access function needs a value as offset
+            nop( instructions, from, idx );
+            WasmInstruction placeholder = new WasmConstNumberInstruction( 0L, callInst.getCodePosition(), callInst.getLineNumber() );
+            instructions.set( idx, placeholder );
+            directStates.put( placeholder, state );
+        } else {
+            nop( instructions, from, idx + 2 );
+        }
+    }
+
+    /**
+     * If the offset is not assigned to a variable. It is a parameter of the access function like in
+     * java.util.concurrent.CopyOnWriteArrayList of Java 25:
+     *
+     * <pre>
+     * <code>
+     * U.putReference( this, U.objectFieldOffset( CopyOnWriteArrayList.class, "lock" ), new Object() );
+     * </code>
+     * </pre>
+     *
+     * @param next
+     *            the instruction after the call of objectFieldOffset
+     * @return true, if it is a parameter
+     */
+    private static boolean isDirectParameter( @Nonnull WasmInstruction next ) {
+        switch( next.getType() ) {
+            case Convert:
+            case Jump:
+                return false;
+            case Global:
+                return next.getPushValueType() != null;
+            case Local:
+                return ((WasmLocalInstruction)next).getOperator() == VariableOperator.get;
+            default:
+                return true;
+        }
     }
 
     /**
@@ -637,7 +713,8 @@ class UnsafeManager {
 
         nop( instructions, from, idx );
         // we put the constant value 0 on the stack, we does not need array base offset in WASM
-        instructions.set( idx, new WasmConstNumberInstruction( 0, callInst.getCodePosition(), callInst.getLineNumber() ) );
+        ValueType offsetType = callInst.getPushValueType() == ValueType.i64 ? ValueType.i64 : ValueType.i32; // long since Java 25
+        instructions.set( idx, new WasmConstNumberInstruction( 0L, offsetType, callInst.getCodePosition(), callInst.getLineNumber() ) );
     }
 
     /**
@@ -702,22 +779,23 @@ class UnsafeManager {
             if( instr.getType() == Type.Local ) {
                 // occur with jdk.internal.misc.InnocuousThread
                 state = localStates.get(  ((WasmLocalInstruction)instr).getIndex() );
-                if( state != null ) {
-                    fieldNameWithOffset = new FunctionName( state.typeName, state.fieldName, "" );
-                }
+            } else {
+                state = directStates.get( instr );
+            }
+            if( state != null ) {
+                fieldNameWithOffset = new FunctionName( state.typeName, state.fieldName, "" );
             }
             if( fieldNameWithOffset == null ) {
                 // java.util.concurrent.ConcurrentHashMap.tabAt() calculate a value with the field
                 int pos2 = stackValue.idx;
                 stackValue = StackInspector.findInstructionThatPushValue( instructions.subList( 0, idx ), fieldNameParam + 1, callInst.getCodePosition() );
                 int i = stackValue.idx;
-                for( ; i < pos2; i++ ) {
-                    instr = instructions.get( i );
-                    if( instr.getType() != Type.Global ) {
-                        continue;
+                for( ; i <= pos2; i++ ) {
+                    FunctionName offsetField = getOffsetField( instructions.get( i ) );
+                    if( offsetField != null ) {
+                        fieldNameWithOffset = offsetField;
+                        fieldNames.add( offsetField );
                     }
-                    fieldNameWithOffset = ((WasmGlobalInstruction)instr).getFieldName();
-                    fieldNames.add( fieldNameWithOffset );
                 }
                 if( fieldNameWithOffset == null ) {
                     // java.util.concurrent.ForkJoinPool of Java 8 saves the calculated value in a local variable first
@@ -800,6 +878,7 @@ class UnsafeManager {
                                 switch( name.methodName ) {
                                     case "compareAndSwapInt":
                                     case "compareAndSetInt":
+                                    case "compareAndSetBoolean":
                                     case "compareAndSwapLong":
                                     case "compareAndSetLong":
                                     case "compareAndSwapObject":
@@ -815,14 +894,10 @@ class UnsafeManager {
                                     case "weakCompareAndSetLongPlain":
                                     case "weakCompareAndSetLongRelease":
                                     case "compareAndSet": // AtomicReferenceFieldUpdater
-                                        AnyType type = paramTypes[3];
-                                        if( type.isRefType() ) {
-                                            type = ValueType.ref;
-                                        }
                                         int paramOffset = "java/util/concurrent/atomic/AtomicReferenceFieldUpdater".equals( name.className ) ? -1 : 0;
                                         return load //
                                                         + " local.get " + (3 + paramOffset) // expected
-                                                        + " " + type + ".eq" //
+                                                        + ' ' + getCompareType( paramTypes[3] ) + ".eq" //
                                                         + " if " //
                                                         + target //
                                                         + "local.get " + (4 + paramOffset) // update
@@ -839,10 +914,11 @@ class UnsafeManager {
                                     case "compareAndExchangeLong":
                                     case "compareAndExchangeLongAcquire":
                                     case "compareAndExchangeLongRelease":
+                                    case "compareAndExchangeReference":
                                         return load //
                                                         + " local.tee 5" // temp
                                                         + " local.get 3 " // expected
-                                                        + paramTypes[3] + ".eq" //
+                                                        + getCompareType( paramTypes[3] ) + ".eq" //
                                                         + " if " //
                                                         + target //
                                                         + "local.get 4" // update
@@ -855,12 +931,14 @@ class UnsafeManager {
                                     case "getAndAddLong":
                                     case "getAndBitwiseAndInt":
                                     case "getAndBitwiseOrInt":
+                                    case "getAndBitwiseOrLong":
                                         String operator;
                                         switch( name.methodName ) {
                                             case "getAndBitwiseAndInt":
                                                 operator = ".and";
                                                 break;
                                             case "getAndBitwiseOrInt":
+                                            case "getAndBitwiseOrLong":
                                                 operator = ".or";
                                                 break;
                                             default:
@@ -879,6 +957,7 @@ class UnsafeManager {
                                     case "getAndSetLong":
                                     case "getAndSetObject":
                                     case "getAndSetReference":
+                                    case "getAndSetBoolean":
                                         return load //
                                                         + ' ' + target //
                                                         + "local.get 3" // newValue
@@ -887,6 +966,7 @@ class UnsafeManager {
 
                                     case "putOrderedInt":
                                     case "putInt":
+                                    case "putByte":
                                     case "putIntVolatile":
                                     case "putOrderedLong":
                                     case "putLong":
@@ -944,6 +1024,40 @@ class UnsafeManager {
     }
 
     /**
+     * Get the type prefix of the WAT instruction to compare two values.
+     *
+     * @param type
+     *            the type of the values
+     * @return the type
+     */
+    @Nonnull
+    private static AnyType getCompareType( @Nonnull AnyType type ) {
+        return type.isRefType() ? ValueType.ref : type == ValueType.bool ? ValueType.i32 : type;
+    }
+
+    /**
+     * Get the static field with the offset that is used from the instruction.
+     *
+     * @param instr
+     *            the instruction
+     * @return the field or null, if the instruction does not use a static field
+     */
+    @Nullable
+    private static FunctionName getOffsetField( @Nonnull WasmInstruction instr ) {
+        switch( instr.getType() ) {
+            case Global:
+                return ((WasmGlobalInstruction)instr).getFieldName();
+            case Call:
+                if( SLOT_OFFSET.equals( ((WasmCallInstruction)instr).getFunctionName().signatureName ) ) {
+                    return new FunctionName( "java/util/concurrent/ForkJoinPool", "ABASE", "J" );
+                }
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    /**
      * Find the fields from which the value of a local variable was calculated. For example:
      *
      * <pre>
@@ -979,11 +1093,15 @@ class UnsafeManager {
                         instr = instructions.get( --from );
                         count += instr.getPopCount() - (instr.getPushValueType() != null ? 1 : 0);
                     }
+                    if( from == idx - 1 && instructions.get( from ).getType() == Type.Local ) {
+                        // a copy of another variable, for example from a dup: foo( a, k = slotOffset( i ) )
+                        return findFieldNamesFromLocal( instructions, from, fieldNames );
+                    }
                     for( ; from < idx; from++ ) {
-                        instr = instructions.get( from );
-                        if( instr.getType() == Type.Global ) {
-                            fieldName = ((WasmGlobalInstruction)instr).getFieldName();
-                            fieldNames.add( fieldName );
+                        FunctionName offsetField = getOffsetField( instructions.get( from ) );
+                        if( offsetField != null ) {
+                            fieldName = offsetField;
+                            fieldNames.add( offsetField );
                         }
                     }
                     break;
@@ -1103,10 +1221,10 @@ class UnsafeManager {
         FunctionName name = callInst.getFunctionName();
         switch( name.methodName ) {
             case "findVarHandle":
-                patch_findVarHandle( instructions, idx, callInst, false );
+                patch_findVarHandle( instructions, idx, callInst, false, null );
                 break;
             case "findStaticVarHandle":
-                patch_findVarHandle( instructions, idx, callInst, true );
+                patch_findVarHandle( instructions, idx, callInst, true, null );
                 break;
             case "ensureInitialized":
                 // all static initializer are running in the start function, there is nothing to do. It returns the class.
@@ -1202,22 +1320,27 @@ class UnsafeManager {
      *            the method call to Lookup
      * @param isStatic
      *            true, if the VarHandle is for a static field
+     * @param className
+     *            the name of the class with the field or null, if the class is a parameter of the method call
      * @throws IOException
      *             If any I/O error occur
      */
-    private void patch_findVarHandle( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst, boolean isStatic ) throws IOException {
+    private void patch_findVarHandle( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst, boolean isStatic, @Nullable String className ) throws IOException {
         UnsafeState state = findUnsafeState( instructions, idx );
 
-        // objectFieldOffset() has 3 parameters THIS(Unsafe), class and the fieldname
+        // findVarHandle() has 4 parameters THIS(Lookup), class (optional), the fieldname and the type
         List<WasmInstruction> paramInstructions = instructions.subList( 0, idx );
-        int from = StackInspector.findInstructionThatPushValue( paramInstructions, 4, callInst.getCodePosition() ).idx;
+        int from = StackInspector.findInstructionThatPushValue( paramInstructions, className == null ? 4 : 3, callInst.getCodePosition() ).idx;
 
         StackValue stackValue = StackInspector.findInstructionThatPushValue( paramInstructions, 2, callInst.getCodePosition() );
         state.fieldName = ((WasmConstStringInstruction)stackValue.instr).getValue();
 
-        // find the class value on which getDeclaredField is called
-        stackValue = StackInspector.findInstructionThatPushValue( paramInstructions, 3, callInst.getCodePosition() );
-        state.typeName = getClassConst( instructions, stackValue );
+        if( className == null ) {
+            // find the class value on which findVarHandle is called
+            stackValue = StackInspector.findInstructionThatPushValue( paramInstructions, 3, callInst.getCodePosition() );
+            className = getClassConst( instructions, stackValue );
+        }
+        state.typeName = className;
 
         if( isStatic ) {
             state.isStatic = true;

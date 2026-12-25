@@ -442,6 +442,39 @@ class ReplacementForClass<T> {
     }
 
     /**
+     * Replacement of the Java method descriptorString() in Java 12 and higher. The original use sun.invoke.util.Wrapper
+     * which pulls java.lang.constant and the Formatter into the module in Java 25.
+     */
+    public String descriptorString() {
+        if( isPrimitive() ) {
+            switch( classIdx ) {
+                case BOOLEAN:
+                    return "Z";
+                case BYTE:
+                    return "B";
+                case CHAR:
+                    return "C";
+                case DOUBLE:
+                    return "D";
+                case FLOAT:
+                    return "F";
+                case INT:
+                    return "I";
+                case LONG:
+                    return "J";
+                case SHORT:
+                    return "S";
+                default:
+                    return "V";
+            }
+        }
+        if( isArray() ) {
+            return "[" + getComponentType().descriptorString();
+        }
+        return "L" + getName().replace( '.', '/' ) + ";";
+    }
+
+    /**
      * Replacement of the native Java method isHidden(), exists since Java 15
      */
     public boolean isHidden() {

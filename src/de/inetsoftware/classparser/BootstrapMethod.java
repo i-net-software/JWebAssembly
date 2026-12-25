@@ -62,6 +62,9 @@ public abstract class BootstrapMethod {
             case "java/lang/invoke/ConstantBootstraps.invoke(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;[Ljava/lang/Object;)Ljava/lang/Object;":
                 return new ConstantInvokeBootstrap( input, constantPool, factoryMethod );
 
+            case "java/lang/invoke/ConstantBootstraps.primitiveClass(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Class;":
+                return new PrimitiveClassBootstrap( input, factoryMethod );
+
             default:
                 throw new IOException( "Unknown invoke dynamic bootstrap factory: " + factory );
         }
