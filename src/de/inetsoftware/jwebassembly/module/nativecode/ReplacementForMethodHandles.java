@@ -44,6 +44,14 @@ public class ReplacementForMethodHandles {
     }
 
     /**
+     * Replacement for static privateLookupIn(). The Lookup is only used for findVarHandle() which is replaced.
+     */
+    @Replace( "java/lang/invoke/MethodHandles.privateLookupIn(Ljava/lang/Class;Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/invoke/MethodHandles$Lookup;" )
+    static Lookup privateLookupIn( Class<?> targetClass, Lookup caller ) {
+        return null;
+    }
+
+    /**
      * Replacement for static lookup().
      */
     @Replace( "java/lang/invoke/MethodHandles$Lookup.findVarHandle(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;" )

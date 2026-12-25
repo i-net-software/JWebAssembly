@@ -98,7 +98,7 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
 
             byteCode = code.getByteCode();
             AnyType returnType = new ValueTypeParser( method.getType().substring( method.getType().lastIndexOf( ')' ) + 1), getTypeManager() ).next();
-            writeCode( byteCode, code.getConstantPool(), method.getDeclaringClassFile(), returnType );
+            writeCode( code, byteCode, code.getConstantPool(), method.getDeclaringClassFile(), returnType );
         } catch( Throwable ioex ) {
             int lineNumber = byteCode == null ? -1 : byteCode.getLineNumber();
             throw WasmException.create( ioex, lineNumber );
@@ -108,6 +108,8 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
     /**
      * Write the byte code of a method.
      * 
+     * @param code
+     *            the Java method code
      * @param byteCode
      *            a stream of byte code
      * @param constantPool
@@ -119,7 +121,7 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
      * @throws WasmException
      *             if some Java code can't converted
      */
-    private void writeCode( CodeInputStream byteCode, ConstantPool constantPool, ClassFile classFile, AnyType returnType ) throws WasmException {
+    private void writeCode( Code code, CodeInputStream byteCode, ConstantPool constantPool, ClassFile classFile, AnyType returnType ) throws WasmException {
         boolean nullConstants = false;
         int lineNumber = -1;
         try {
@@ -644,7 +646,11 @@ class JavaMethodWasmCodeBuilder extends WasmCodeBuilder {
                         FunctionName funcName = new FunctionName( ref );
                         switch( op ) {
                             case 182:
-                                addCallVirtualInstruction( funcName, codePos, lineNumber );
+                                if( code.isRecordPatternCall( codePos ) ) {
+                                    addCallInstruction( new RecordPatternFunctionName( ref, getTypeManager() ), false, codePos, lineNumber );
+                                } else {
+                                    addCallVirtualInstruction( funcName, codePos, lineNumber );
+                                }
                                 break;
                             case 183:
                                 addCallInstruction( funcName, true, codePos, lineNumber );

@@ -1,5 +1,5 @@
 /*
-   Copyright 2011 - 2020 Volker Berlin (i-net software)
+   Copyright 2011 - 2026 Volker Berlin (i-net software)
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -42,6 +42,7 @@ public class ConstantPool {
     public static final int CONSTANT_NameAndType = 12;
     public static final int CONSTANT_MethodHandle = 15;
     public static final int CONSTANT_MethodType = 16;
+    public static final int CONSTANT_Dynamic = 17;
     public static final int CONSTANT_InvokeDynamic = 18;
     public static final int CONSTANT_Module = 19;
     public static final int CONSTANT_Package = 20;
@@ -88,6 +89,7 @@ public class ConstantPool {
                 case CONSTANT_Methodref:
                 case CONSTANT_InterfaceMethodref:
                 case CONSTANT_NameAndType:
+                case CONSTANT_Dynamic:
                 case CONSTANT_InvokeDynamic:
                     pool[i] = new int[] { type, input.readUnsignedShort(), input.readUnsignedShort() };
                     break;
@@ -144,6 +146,7 @@ public class ConstantPool {
                         case CONSTANT_MethodHandle:
                             pool[i] = pool[data[2]];
                             break;
+                        case CONSTANT_Dynamic: // has the same structure
                         case CONSTANT_InvokeDynamic:
                             if( pool[data[2]] instanceof int[] ) {
                                 repeat = true;

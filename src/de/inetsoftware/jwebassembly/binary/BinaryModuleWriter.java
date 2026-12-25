@@ -1444,7 +1444,7 @@ public class BinaryModuleWriter extends ModuleWriter implements InstructionOpcod
                 break;
             case IF:
                 codeStream.writeOpCode( IF );
-                codeStream.writeValueType( ((AnyType)data) );
+                codeStream.writeRefValueType( (AnyType)data );
                 break;
             case ELSE:
                 codeStream.writeOpCode( ELSE );
@@ -1457,7 +1457,7 @@ public class BinaryModuleWriter extends ModuleWriter implements InstructionOpcod
                 break;
             case BLOCK:
                 codeStream.writeOpCode( BLOCK );
-                codeStream.writeValueType( data == null ? ValueType.empty : (AnyType)data ); // void; the return type of the block. 
+                codeStream.writeRefValueType( data == null ? ValueType.empty : (AnyType)data ); // void; the return type of the block. 
                 break;
             case BR:
                 codeStream.writeOpCode( BR );

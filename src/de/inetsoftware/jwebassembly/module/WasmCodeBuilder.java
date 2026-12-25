@@ -35,6 +35,7 @@ import de.inetsoftware.classparser.Member;
 import de.inetsoftware.classparser.MethodInfo;
 import de.inetsoftware.classparser.ObjectMethodsBootstrap;
 import de.inetsoftware.classparser.StringConcatFactoryBootstrap;
+import de.inetsoftware.classparser.SwitchBootstrap;
 import de.inetsoftware.jwebassembly.WasmException;
 import de.inetsoftware.jwebassembly.javascript.NonGC;
 import de.inetsoftware.jwebassembly.module.StackInspector.StackValue;
@@ -942,6 +943,22 @@ public abstract class WasmCodeBuilder {
     }
 
     /**
+     * Check if the method is declared in java.lang.Object.
+     *
+     * @param name
+     *            the function name of an interface call
+     * @return true, if Object has such a method
+     */
+    private boolean isMethodOfObject( FunctionName name ) {
+        try {
+            ClassFile classFile = classFileLoader.get( "java/lang/Object" );
+            return classFile != null && classFile.getMethod( name.methodName, name.signature ) != null;
+        } catch( IOException ex ) {
+            throw WasmException.create( ex, -1 );
+        }
+    }
+
+    /**
      * Add interface function call
      * @param name
      *            the function name that should be called
@@ -951,6 +968,12 @@ public abstract class WasmCodeBuilder {
      *            the line number in the Java source code
      */
     protected void addCallInterfaceInstruction( FunctionName name, int javaCodePos, int lineNumber ) {
+        if( isMethodOfObject( name ) ) {
+            // Since Java 18 the compiler use invokeinterface for the methods of Object if the variable is an interface,
+            // for example "invokeinterface java/util/Set.getClass()". Every object has it in the vtable.
+            addCallVirtualInstruction( new FunctionName( "java/lang/Object", name.methodName, name.signature ), javaCodePos, lineNumber );
+            return;
+        }
         name = functions.markAsNeeded( name, true );
         addCallIndirectInstruction( new WasmCallInterfaceInstruction( name, javaCodePos, lineNumber, types, options ) );
         options.getCallInterface(); // mark the function as needed
@@ -1280,6 +1303,14 @@ public abstract class WasmCodeBuilder {
                 RecordFunctionName recordFunction = new RecordFunctionName( (ObjectMethodsBootstrap)method, interfaceMethodName, factorySignature, types, classFileLoader );
                 addCallInstruction( recordFunction, false, javaCodePos, lineNumber );
                 return;
+
+            case "java/lang/runtime/SwitchBootstraps":
+                // find the label of a switch with patterns
+                addCallInstruction( new SwitchFunctionName( (SwitchBootstrap)method, factorySignature, types ), false, javaCodePos, lineNumber );
+                return;
+
+            default:
+                throw new WasmException( "Unsupported invoke dynamic bootstrap factory: " + method.getFactoryClassName(), lineNumber );
         }
     }
 

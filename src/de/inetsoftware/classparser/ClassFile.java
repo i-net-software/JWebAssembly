@@ -239,6 +239,11 @@ public class ClassFile {
                 for( int i = 0; i < count; i++ ) {
                     bootstrapMethods[i] = BootstrapMethod.create( input, constantPool );
                 }
+                for( int i = 0; i < count; i++ ) {
+                    if( bootstrapMethods[i] instanceof SwitchBootstrap ) {
+                        ((SwitchBootstrap)bootstrapMethods[i]).resolveLabels( bootstrapMethods, i, thisClass.getName() );
+                    }
+                }
             }
         }
         return bootstrapMethods[methodIdx];

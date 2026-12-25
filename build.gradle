@@ -7,7 +7,7 @@ plugins {
 
 def majorJavaVersion = JavaVersion.current().getMajorVersion() as int
 java {
-    sourceCompatibility = majorJavaVersion < 11 ? JavaVersion.VERSION_1_8 : majorJavaVersion < 17 ? JavaVersion.VERSION_11 : JavaVersion.VERSION_17
+    sourceCompatibility = majorJavaVersion < 11 ? JavaVersion.VERSION_1_8 : majorJavaVersion < 17 ? JavaVersion.VERSION_11 : majorJavaVersion < 21 ? JavaVersion.VERSION_17 : JavaVersion.VERSION_21
     withSourcesJar()
     withJavadocJar()
 }
@@ -56,6 +56,9 @@ sourceSets {
             if( majorJavaVersion >= 17 ) {
                 srcDir 'test17'
             }
+            if( majorJavaVersion >= 21 ) {
+                srcDir 'test21'
+            }
         }
         resources {
             srcDir 'test'
@@ -66,7 +69,7 @@ sourceSets {
 compileJava.options.encoding = 'UTF-8'
 compileJava.options.compilerArgs += ['-Xlint:all', '-Xlint:-serial', '-Xlint:-fallthrough']
 if( majorJavaVersion >= 11 ) {
-    compileJava.options.release = 8 // the compiler runs on Java 8, only the tests needs Java 11 or 17
+    compileJava.options.release = 8 // the compiler runs on Java 8, only the tests needs Java 11, 17 or 21
 }
 compileTestJava.options.encoding = 'UTF-8'
 javadoc.options.encoding = 'UTF-8'

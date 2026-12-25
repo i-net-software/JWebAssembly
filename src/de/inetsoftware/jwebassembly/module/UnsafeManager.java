@@ -237,6 +237,12 @@ class UnsafeManager {
             case "java/util/concurrent/atomic/AtomicReferenceFieldUpdater.newUpdater(Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/String;)Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;":
                 patch_objectFieldOffset_Java11( instructions, idx, callInst, 3, 1 );
                 break;
+            case "jdk/internal/misc/Unsafe.staticFieldBase(Ljava/lang/reflect/Field;)Ljava/lang/Object;":
+                patch_staticFieldBase( instructions, idx, callInst );
+                break;
+            case "jdk/internal/misc/Unsafe.staticFieldOffset(Ljava/lang/reflect/Field;)J":
+                patch_staticFieldOffset( instructions, idx, callInst );
+                break;
             case "sun/misc/Unsafe.arrayBaseOffset(Ljava/lang/Class;)I":
             case "jdk/internal/misc/Unsafe.arrayBaseOffset(Ljava/lang/Class;)I":
                 patch_arrayBaseOffset( instructions, idx, callInst );
@@ -258,6 +264,11 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.getReferenceAcquire(Ljava/lang/Object;J)Ljava/lang/Object;":
             case "jdk/internal/misc/Unsafe.getReferenceVolatile(Ljava/lang/Object;J)Ljava/lang/Object;":
             case "jdk/internal/misc/Unsafe.getReferenceOpaque(Ljava/lang/Object;J)Ljava/lang/Object;":
+            case "jdk/internal/misc/Unsafe.getIntOpaque(Ljava/lang/Object;J)I":
+            case "jdk/internal/misc/Unsafe.getIntAcquire(Ljava/lang/Object;J)I":
+            case "jdk/internal/misc/Unsafe.getIntVolatile(Ljava/lang/Object;J)I":
+            case "jdk/internal/misc/Unsafe.getLongAcquire(Ljava/lang/Object;J)J":
+            case "jdk/internal/misc/Unsafe.getLongVolatile(Ljava/lang/Object;J)J":
                 patchFieldFunction( instructions, idx, callInst, name, 1 );
                 break;
             case "sun/misc/Unsafe.getAndAddInt(Ljava/lang/Object;JI)I":
@@ -285,7 +296,9 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.putObject(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.putObjectRelease(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.getAndBitwiseAndInt(Ljava/lang/Object;JI)I":
+            case "jdk/internal/misc/Unsafe.getAndBitwiseOrInt(Ljava/lang/Object;JI)I":
             case "jdk/internal/misc/Unsafe.putIntOpaque(Ljava/lang/Object;JI)V":
+            case "jdk/internal/misc/Unsafe.putLongOpaque(Ljava/lang/Object;JJ)V":
             case "jdk/internal/misc/Unsafe.putReference(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.putReferenceRelease(Ljava/lang/Object;JLjava/lang/Object;)V":
             case "jdk/internal/misc/Unsafe.putReferenceVolatile(Ljava/lang/Object;JLjava/lang/Object;)V":
@@ -301,6 +314,20 @@ class UnsafeManager {
             case "jdk/internal/misc/Unsafe.compareAndSetObject(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
             case "jdk/internal/misc/Unsafe.compareAndSetReference(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
             case "jdk/internal/misc/Unsafe.weakCompareAndSetReference(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetInt(Ljava/lang/Object;JII)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetIntAcquire(Ljava/lang/Object;JII)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetIntPlain(Ljava/lang/Object;JII)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetIntRelease(Ljava/lang/Object;JII)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetLong(Ljava/lang/Object;JJJ)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetLongAcquire(Ljava/lang/Object;JJJ)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetLongPlain(Ljava/lang/Object;JJJ)Z":
+            case "jdk/internal/misc/Unsafe.weakCompareAndSetLongRelease(Ljava/lang/Object;JJJ)Z":
+            case "jdk/internal/misc/Unsafe.compareAndExchangeInt(Ljava/lang/Object;JII)I":
+            case "jdk/internal/misc/Unsafe.compareAndExchangeIntAcquire(Ljava/lang/Object;JII)I":
+            case "jdk/internal/misc/Unsafe.compareAndExchangeIntRelease(Ljava/lang/Object;JII)I":
+            case "jdk/internal/misc/Unsafe.compareAndExchangeLong(Ljava/lang/Object;JJJ)J":
+            case "jdk/internal/misc/Unsafe.compareAndExchangeLongAcquire(Ljava/lang/Object;JJJ)J":
+            case "jdk/internal/misc/Unsafe.compareAndExchangeLongRelease(Ljava/lang/Object;JJJ)J":
                 patchFieldFunction( instructions, idx, callInst, name, 3 );
                 break;
             case "java/util/concurrent/atomic/AtomicReferenceFieldUpdater.compareAndSet(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z":
@@ -518,6 +545,77 @@ class UnsafeManager {
     }
 
     /**
+     * Patch a method call to Unsafe.staticFieldBase(). The value is not needed because the static field is accessed
+     * directly. It is replaced with null.
+     *
+     * @param instructions
+     *            the instruction list
+     * @param idx
+     *            the index in the instructions
+     * @param callInst
+     *            the method call to Unsafe
+     */
+    private void patch_staticFieldBase( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst ) {
+        // staticFieldBase() has 2 parameters THIS(Unsafe) and a Field
+        int from = StackInspector.findInstructionThatPushValue( instructions.subList( 0, idx ), 2, callInst.getCodePosition() ).idx;
+        nop( instructions, from, idx );
+        instructions.set( idx, new WasmStructInstruction( StructOperator.NULL, "java/lang/Object", null, callInst.getCodePosition(), callInst.getLineNumber(), callInst.getTypeManager() ) );
+    }
+
+    /**
+     * Patch a method call to Unsafe.staticFieldOffset() and find the parameter for other patch operations. The Field was
+     * saved in a local variable because it is also needed for staticFieldBase(), see java.util.concurrent.ForkJoinPool in
+     * Java 21.
+     *
+     * @param instructions
+     *            the instruction list
+     * @param idx
+     *            the index in the instructions
+     * @param callInst
+     *            the method call to Unsafe
+     * @throws IOException
+     *             If any I/O error occur
+     */
+    private void patch_staticFieldOffset( List<WasmInstruction> instructions, int idx, WasmCallInstruction callInst ) throws IOException {
+        UnsafeState state = findUnsafeState( instructions, idx );
+
+        // staticFieldOffset() has 2 parameters THIS(Unsafe) and a Field
+        List<WasmInstruction> paramInstructions = instructions.subList( 0, idx );
+        int from = StackInspector.findInstructionThatPushValue( paramInstructions, 2, callInst.getCodePosition() ).idx;
+        StackValue fieldValue = StackInspector.findInstructionThatPushValue( paramInstructions, 1, callInst.getCodePosition() );
+
+        int setIdx = -1;
+        if( fieldValue.instr.getType() == Type.Local ) {
+            int slot = ((WasmLocalInstruction)fieldValue.instr).getSlot();
+            for( int i = fieldValue.idx - 1; i >= 0; i-- ) {
+                WasmInstruction instr = instructions.get( i );
+                if( instr.getType() == Type.Local && ((WasmLocalInstruction)instr).getSlot() == slot && ((WasmLocalInstruction)instr).getOperator() == VariableOperator.set ) {
+                    setIdx = i;
+                    fieldValue = StackInspector.findInstructionThatPushValue( instructions.subList( 0, i ), 1, instr.getCodePosition() );
+                    break;
+                }
+            }
+        }
+        if( !(fieldValue.instr instanceof WasmCallInstruction) || !"java/lang/Class.getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;".equals( ((WasmCallInstruction)fieldValue.instr).getFunctionName().signatureName ) ) {
+            throw new WasmException( "Unsupported Unsafe method to get target field: " + fieldValue.instr, -1 );
+        }
+
+        int codePosition = fieldValue.instr.getCodePosition();
+        StackValue stackValue = StackInspector.findInstructionThatPushValue( instructions.subList( 0, fieldValue.idx ), 1, codePosition );
+        state.fieldName = ((WasmConstStringInstruction)stackValue.instr).getValue();
+        stackValue = StackInspector.findInstructionThatPushValue( instructions.subList( 0, stackValue.idx ), 1, codePosition );
+        state.typeName = getClassConst( instructions, stackValue );
+        state.isStatic = true;
+        state.fieldType = classFileLoader.get( state.typeName ).getField( state.fieldName ).getType();
+
+        if( setIdx >= 0 ) {
+            // the reflection call and the assign to the local variable
+            nop( instructions, stackValue.idx, setIdx + 1 );
+        }
+        nop( instructions, from, idx + 2 );
+    }
+
+    /**
      * Patch a method call to Unsafe.arrayBaseOffset() and find the parameter for other patch operations.
      * 
      * @param instructions
@@ -637,7 +735,7 @@ class UnsafeManager {
         for(FunctionName fieldNameWithOffset_ : fieldNames ) {
             UnsafeState st = unsafes.get( fieldNameWithOffset_ );
             if( st != null && st.typeName != null ) {
-                valueType = st.typeName; // if not found then we are in the scan phase. The static code was not scanned yet.
+                valueType = st.getTargetType(); // if not found then we are in the scan phase. The static code was not scanned yet.
                 break;
             }
         }
@@ -655,7 +753,7 @@ class UnsafeManager {
                                 for( FunctionName fieldNameWithOffset_ : fieldNames ) {
                                     UnsafeState st = unsafes.get( fieldNameWithOffset_ );
                                     if( st != null && st.typeName != null ) {
-                                        signatureTypes.set( 1, types.valueOf( st.typeName ) );
+                                        signatureTypes.set( 1, types.valueOf( st.getTargetType() ) );
                                         break;
                                     }
                                 }
@@ -679,6 +777,26 @@ class UnsafeManager {
                                     return "";
                                 }
                                 AnyType[] paramTypes = callInst.getPopValueTypes();
+                                String target; // the object or the array with the index
+                                String load;
+                                String store;
+                                if( state.isStatic ) {
+                                    target = "";
+                                    load = "global.get $" + state.typeName + '.' + state.fieldName;
+                                    store = " global.set $" + state.typeName + '.' + state.fieldName;
+                                } else if( state.fieldName != null ) {
+                                    // field access
+                                    target = "local.get 1 "; // THIS
+                                    load = target + "struct.get " + state.typeName + ' ' + state.fieldName;
+                                    store = " struct.set " + state.typeName + ' ' + state.fieldName;
+                                } else {
+                                    // array access
+                                    target = "local.get 1 " // the array
+                                                    + "local.get 2 " // the array index
+                                                    + "i32.wrap_i64 "; // long -> int
+                                    load = target + "array.get " + state.typeName;
+                                    store = " array.set " + state.typeName;
+                                }
                                 switch( name.methodName ) {
                                     case "compareAndSwapInt":
                                     case "compareAndSetInt":
@@ -688,58 +806,72 @@ class UnsafeManager {
                                     case "compareAndSetObject":
                                     case "compareAndSetReference":
                                     case "weakCompareAndSetReference":
+                                    case "weakCompareAndSetInt":
+                                    case "weakCompareAndSetIntAcquire":
+                                    case "weakCompareAndSetIntPlain":
+                                    case "weakCompareAndSetIntRelease":
+                                    case "weakCompareAndSetLong":
+                                    case "weakCompareAndSetLongAcquire":
+                                    case "weakCompareAndSetLongPlain":
+                                    case "weakCompareAndSetLongRelease":
                                     case "compareAndSet": // AtomicReferenceFieldUpdater
                                         AnyType type = paramTypes[3];
                                         if( type.isRefType() ) {
                                             type = ValueType.ref;
                                         }
-                                        if( state.fieldName != null ) {
-                                            // field access
-                                            int paramOffset = "java/util/concurrent/atomic/AtomicReferenceFieldUpdater".equals( name.className ) ? -1 : 0;
-                                            return "local.get 1" // THIS
-                                                            + " struct.get " + state.typeName + ' ' + state.fieldName //
-                                                            + " local.get " + (3 + paramOffset) // expected
-                                                            + " " + type + ".eq" //
-                                                            + " if" //
-                                                            + "   local.get 1" // THIS
-                                                            + "   local.get " + (4 + paramOffset) // update
-                                                            + "   struct.set " + state.typeName + ' ' + state.fieldName //
-                                                            + "   i32.const 1" //
-                                                            + "   return" //
-                                                            + " end" //
-                                                            + " i32.const 0" //
-                                                            + " return";
-                                        } else {
-                                            // array access
-                                            return "local.get 1" // THIS
-                                                            + " local.get 2" // the array index
-                                                            + " i32.wrap_i64" // long -> int
-                                                            + " array.get " + state.typeName //
-                                                            + " local.get 3 " // expected
-                                                            + " " + type + ".eq" //
-                                                            + " if" //
-                                                            + "   local.get 1" // THIS
-                                                            + "   local.get 2" // the array index
-                                                            + "   i32.wrap_i64" // long -> int
-                                                            + "   local.get 4 " // update
-                                                            + "   array.set " + state.typeName //
-                                                            + "   i32.const 1" //
-                                                            + "   return" //
-                                                            + " end" //
-                                                            + " i32.const 0" //
-                                                            + " return";
-                                        }
+                                        int paramOffset = "java/util/concurrent/atomic/AtomicReferenceFieldUpdater".equals( name.className ) ? -1 : 0;
+                                        return load //
+                                                        + " local.get " + (3 + paramOffset) // expected
+                                                        + " " + type + ".eq" //
+                                                        + " if " //
+                                                        + target //
+                                                        + "local.get " + (4 + paramOffset) // update
+                                                        + store //
+                                                        + " i32.const 1" //
+                                                        + " return" //
+                                                        + " end" //
+                                                        + " i32.const 0" //
+                                                        + " return";
+
+                                    case "compareAndExchangeInt":
+                                    case "compareAndExchangeIntAcquire":
+                                    case "compareAndExchangeIntRelease":
+                                    case "compareAndExchangeLong":
+                                    case "compareAndExchangeLongAcquire":
+                                    case "compareAndExchangeLongRelease":
+                                        return load //
+                                                        + " local.tee 5" // temp
+                                                        + " local.get 3 " // expected
+                                                        + paramTypes[3] + ".eq" //
+                                                        + " if " //
+                                                        + target //
+                                                        + "local.get 4" // update
+                                                        + store //
+                                                        + " end" //
+                                                        + " local.get 5" // temp
+                                                        + " return";
 
                                     case "getAndAddInt":
                                     case "getAndAddLong":
                                     case "getAndBitwiseAndInt":
-                                        return "local.get 1" // THIS
-                                                        + " local.get 1" // THIS
-                                                        + " struct.get " + state.typeName + ' ' + state.fieldName //
+                                    case "getAndBitwiseOrInt":
+                                        String operator;
+                                        switch( name.methodName ) {
+                                            case "getAndBitwiseAndInt":
+                                                operator = ".and";
+                                                break;
+                                            case "getAndBitwiseOrInt":
+                                                operator = ".or";
+                                                break;
+                                            default:
+                                                operator = ".add";
+                                        }
+                                        return target //
+                                                        + load //
                                                         + " local.tee 4" // temp
                                                         + " local.get 3 " // delta
-                                                        + paramTypes[3] + ("getAndBitwiseAndInt".equals( name.methodName ) ? ".and" : ".add") //
-                                                        + " struct.set " + state.typeName + ' ' + state.fieldName //
+                                                        + paramTypes[3] + operator //
+                                                        + store //
                                                         + " local.get 4" // temp
                                                         + " return";
 
@@ -747,27 +879,11 @@ class UnsafeManager {
                                     case "getAndSetLong":
                                     case "getAndSetObject":
                                     case "getAndSetReference":
-                                        if( state.fieldName != null ) {
-                                            // field access
-                                            return "local.get 1" // THIS
-                                                            + " struct.get " + state.typeName + ' ' + state.fieldName //
-                                                            + " local.get 1" // THIS
-                                                            + " local.get 3" // newValue
-                                                            + " struct.set " + state.typeName + ' ' + state.fieldName //
-                                                            + " return";
-                                        } else {
-                                            // array access
-                                            return "local.get 1" // THIS
-                                                            + " local.get 2" // the array index
-                                                            + " i32.wrap_i64" // long -> int
-                                                            + " array.get " + state.typeName //
-                                                            + " local.get 1" // THIS
-                                                            + " local.get 2" // the array index
-                                                            + " i32.wrap_i64" // long -> int
-                                                            + " local.get 3" // newValue
-                                                            + " array.set " + state.typeName //
-                                                            + " return";
-                                        }
+                                        return load //
+                                                        + ' ' + target //
+                                                        + "local.get 3" // newValue
+                                                        + store //
+                                                        + " return";
 
                                     case "putOrderedInt":
                                     case "putInt":
@@ -782,46 +898,31 @@ class UnsafeManager {
                                     case "putIntRelease":
                                     case "putLongRelease":
                                     case "putIntOpaque":
+                                    case "putLongOpaque":
                                     case "putReference":
                                     case "putReferenceRelease":
                                     case "putReferenceVolatile":
                                     case "putReferenceOpaque":
-                                        if( state.fieldName != null ) {
-                                            // field access
-                                            return "local.get 1" // THIS
-                                                            + " local.get 3" // x
-                                                            + " struct.set " + state.typeName + ' ' + state.fieldName;
-                                        } else {
-                                            // array access
-                                            return "local.get 1" // THIS
-                                                            + " local.get 2" // the array index
-                                                            + " i32.wrap_i64" // long -> int
-                                                            + " local.get 3" // x
-                                                            + " array.set " + state.typeName;
-                                        }
+                                        return target //
+                                                        + "local.get 3" // x
+                                                        + store;
 
                                     case "getInt":
+                                    case "getIntOpaque":
+                                    case "getIntAcquire":
+                                    case "getIntVolatile":
                                     case "getLong":
                                     case "getObject":
                                     case "getObjectVolatile":
                                     case "getObjectAcquire":
                                     case "getLongOpaque":
+                                    case "getLongAcquire":
+                                    case "getLongVolatile":
                                     case "getReference":
                                     case "getReferenceAcquire":
                                     case "getReferenceVolatile":
                                     case "getReferenceOpaque":
-                                        if( state.fieldName != null ) {
-                                            // field access
-                                            return "local.get 1" // THIS
-                                                            + " struct.get " + state.typeName + ' ' + state.fieldName //
-                                                            + " return";
-                                        } else {
-                                            // array access
-                                            return "local.get 1" // array
-                                                            + " local.get 2" // the array index
-                                                            + " i32.wrap_i64" // long -> int
-                                                            + " array.get " + state.typeName + " return";
-                                        }
+                                        return load + " return";
                                 }
 
                                 throw new RuntimeException( name.signatureName );
@@ -1487,7 +1588,17 @@ class UnsafeManager {
         /** the Java signature of the field type, null for an array */
         String fieldType;
 
-        /** true, if the field is static. This is only possible with a VarHandle. */
+        /** true, if the field is static. */
         boolean isStatic;
+
+        /**
+         * Get the type of the object parameter of the access functions.
+         *
+         * @return the class name
+         */
+        String getTargetType() {
+            // the object of a static field is the unused value of Unsafe.staticFieldBase()
+            return isStatic ? "java/lang/Object" : typeName;
+        }
     }
 }

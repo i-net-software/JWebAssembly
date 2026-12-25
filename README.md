@@ -3,6 +3,7 @@
 [![Build with Java 8](https://github.com/i-net-software/JWebAssembly/actions/workflows/build8.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build8.yml)
 [![Build with Java 11](https://github.com/i-net-software/JWebAssembly/actions/workflows/build11.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build11.yml)
 [![Build with Java 17](https://github.com/i-net-software/JWebAssembly/actions/workflows/build17.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build17.yml)
+[![Build with Java 21](https://github.com/i-net-software/JWebAssembly/actions/workflows/build21.yml/badge.svg)](https://github.com/i-net-software/JWebAssembly/actions/workflows/build21.yml)
 [![License](https://img.shields.io/github/license/i-net-software/jwebassembly.svg)](https://github.com/i-net-software/jwebassembly/blob/master/LICENSE.txt)
 [![Coverage Status](https://coveralls.io/repos/github/i-net-software/JWebAssembly/badge.svg?branch=master)](https://coveralls.io/github/i-net-software/JWebAssembly?branch=master)
 [![Maven](https://img.shields.io/maven-central/v/de.inetsoftware/jwebassembly-compiler.svg)](https://mvnrepository.com/artifact/de.inetsoftware/jwebassembly-compiler)
@@ -23,7 +24,7 @@ The [documentation](https://github.com/i-net-software/JWebAssembly/wiki) can be 
 ## Roadmap
 The compiler is feature complete for milestone 1. Please test it and report bugs if the compiled code does not have the same behavior as Java.
 
-The trunk version already implements large parts of milestone 3: WebAssembly GC and exception handling, which are part of the final WebAssembly 3.0 standard, as well as support for Java 11 and Java 17 bytecode.
+The trunk version already implements large parts of milestone 3: WebAssembly GC and exception handling, which are part of the final WebAssembly 3.0 standard, as well as support for Java 11, Java 17 and Java 21 bytecode.
 
 ### Version 1.0 (Milestone 1)
 
@@ -65,6 +66,7 @@ The trunk version already implements large parts of milestone 3: WebAssembly GC 
 * [x] Memory Management with built-in WebAssembly GC without JavaScript polyfill - compiler property `wasm.use_gc`
 * [x] Java 11 bytecode (e.g. `StringConcatFactory`, `VarHandle`)
 * [x] Java 17 bytecode (e.g. records, sealed classes, switch expressions)
+* [x] Java 21 bytecode (e.g. pattern matching for switch, record patterns)
 * [ ] Multiple threads
 * [ ] Reflection
 * [ ] More optimizations like tail calls, removing of asserts, inlining of functions, etc.
@@ -83,7 +85,7 @@ GC and exception handling are optional and must be enabled with a compiler prope
 The tests run with Node.js, the nightly SpiderMonkey shell, [wabt.js](https://github.com/AssemblyScript/wabt.js/) and [wat2wasm](https://github.com/WebAssembly/wabt), each with and without GC.
 
 ## Required Java Version
-The JWebAssembly compiler requires Java SE 8 or higher. It is tested with Java 8, Java 11 and Java 17 on [GitHub Actions](https://github.com/i-net-software/JWebAssembly/actions).
+The JWebAssembly compiler requires Java SE 8 or higher. It is tested with Java 8, Java 11, Java 17 and Java 21 on [GitHub Actions](https://github.com/i-net-software/JWebAssembly/actions).
 
 ## Usage
 
